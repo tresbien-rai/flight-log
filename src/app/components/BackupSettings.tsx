@@ -37,7 +37,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 /** Lets the browser paint a "working" state before a long synchronous step. */
 const nextFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
 
-function SummaryList({ summary }: { summary: BackupSummary }) {
+/** What a backup, or the device, holds, as a short list. */
+export function SummaryList({ summary }: { summary: BackupSummary }) {
   if (isEmptySummary(summary)) return <p className="muted">Nothing.</p>;
   return (
     <ul className="backup-summary">

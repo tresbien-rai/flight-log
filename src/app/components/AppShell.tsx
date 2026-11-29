@@ -5,6 +5,7 @@ import { useBooks } from '../hooks/useBook';
 import { useDisplayPrefs } from '../hooks/useDisplayPrefs';
 import { useSelectedBook } from '../hooks/useSelectedBook';
 import type { ReportList, ShellContext } from '../routes/shellContext';
+import { DriveSyncProvider } from '../sync/DriveSyncProvider';
 import { BookSwitcher } from './BookSwitcher';
 
 export function AppShell() {
@@ -42,41 +43,43 @@ export function AppShell() {
   };
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <span className="app-name">Flight Log</span>
-        <nav className="app-nav" aria-label="Main">
-          <Link
-            to="/"
-            aria-current={
-              onImport || onAudit || onSettings || onAircraft || onReport ? undefined : 'page'
-            }
-          >
-            Logbook
-          </Link>
-          <Link to="/report" aria-current={onReport ? 'page' : undefined}>
-            Report
-          </Link>
-          <Link to="/aircraft" aria-current={onAircraft ? 'page' : undefined}>
-            Aircraft
-          </Link>
-          <Link to="/audit" aria-current={onAudit ? 'page' : undefined}>
-            Audit
-          </Link>
-          <Link to="/import" aria-current={onImport ? 'page' : undefined}>
-            Import
-          </Link>
-          <Link to="/settings" aria-current={onSettings ? 'page' : undefined}>
-            Settings
-          </Link>
-        </nav>
-        {list && list.length > 0 && bookId ? (
-          <BookSwitcher books={list} value={bookId} onChange={selectBook} />
-        ) : null}
-      </header>
-      <main className="app-main">
-        <Outlet context={context} />
-      </main>
-    </div>
+    <DriveSyncProvider>
+      <div className="app">
+        <header className="app-header">
+          <span className="app-name">Flight Log</span>
+          <nav className="app-nav" aria-label="Main">
+            <Link
+              to="/"
+              aria-current={
+                onImport || onAudit || onSettings || onAircraft || onReport ? undefined : 'page'
+              }
+            >
+              Logbook
+            </Link>
+            <Link to="/report" aria-current={onReport ? 'page' : undefined}>
+              Report
+            </Link>
+            <Link to="/aircraft" aria-current={onAircraft ? 'page' : undefined}>
+              Aircraft
+            </Link>
+            <Link to="/audit" aria-current={onAudit ? 'page' : undefined}>
+              Audit
+            </Link>
+            <Link to="/import" aria-current={onImport ? 'page' : undefined}>
+              Import
+            </Link>
+            <Link to="/settings" aria-current={onSettings ? 'page' : undefined}>
+              Settings
+            </Link>
+          </nav>
+          {list && list.length > 0 && bookId ? (
+            <BookSwitcher books={list} value={bookId} onChange={selectBook} />
+          ) : null}
+        </header>
+        <main className="app-main">
+          <Outlet context={context} />
+        </main>
+      </div>
+    </DriveSyncProvider>
   );
 }
