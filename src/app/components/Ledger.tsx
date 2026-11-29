@@ -1,4 +1,6 @@
-import { formatFlightNumber, type FlightNumberStyle } from '@core/importers';
+import type { MarketingStyle } from '@core/airlines';
+import type { FlightNumberStyle } from '@core/importers';
+import { FlightNumberText } from './FlightNumberText';
 import { memo, useCallback, useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { Entry } from '@core/model';
@@ -51,6 +53,7 @@ const EntryRow = memo(function EntryRow({
   top,
   onSelect,
   flightNumberStyle,
+  marketingStyle,
 }: {
   entry: Entry;
   index: LogbookIndex;
@@ -61,6 +64,7 @@ const EntryRow = memo(function EntryRow({
   top: number;
   onSelect: (id: string) => void;
   flightNumberStyle: FlightNumberStyle;
+  marketingStyle: MarketingStyle;
 }) {
   const f = entryFigures(entry);
   const { day, weekday } = dayAndWeekday(entry.date);
@@ -90,7 +94,16 @@ const EntryRow = memo(function EntryRow({
         <span className="day">{day}</span> <span className="weekday">{weekday}</span>
       </div>
       <div role="gridcell" className="cell c-flight">
-        {entry.flightNumber ? formatFlightNumber(entry.flightNumber, flightNumberStyle) : ''}
+        {entry.flightNumber ? (
+          <FlightNumberText
+            flightNumber={entry.flightNumber}
+            marketingCarrier={entry.marketingCarrier}
+            spacing={flightNumberStyle}
+            marketingStyle={marketingStyle}
+          />
+        ) : (
+          ''
+        )}
       </div>
       <div role="gridcell" className="cell c-aircraft g">
         <span className="tail">{tail ?? ''}</span>
@@ -174,6 +187,7 @@ export function Ledger({
   label,
   checking,
   flightNumberStyle = 'spaced',
+  marketingStyle = 'inline',
 }: {
   items: readonly LedgerItem[];
   totals: PageTotals;
@@ -191,6 +205,7 @@ export function Ledger({
   /** True while findings are still being worked out. */
   checking: boolean;
   flightNumberStyle?: FlightNumberStyle;
+  marketingStyle?: MarketingStyle;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const setRefs = useCallback(
@@ -323,6 +338,7 @@ export function Ledger({
               top={top}
               onSelect={onSelect}
               flightNumberStyle={flightNumberStyle}
+              marketingStyle={marketingStyle}
             />
           );
         })}

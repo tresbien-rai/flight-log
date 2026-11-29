@@ -140,3 +140,14 @@
 .check .muted {
   font-size: var(--fs-s);
 }
+
+/* A partner's code set small above the operating flight number. */
+.flight-number-stacked {
+  ruby-position: over;
+}
+
+.flight-number-stacked rt {
+  font-size: 0.7em;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}

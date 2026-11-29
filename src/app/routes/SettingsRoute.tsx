@@ -1,8 +1,13 @@
+import type { MarketingStyle } from '@core/airlines';
 import type { FlightNumberStyle, NameOrder } from '@core/importers';
 import { useState } from 'react';
 import type { Backup } from '@core/backup';
 import { completePilotProfile, type PilotProfile } from '@core/model';
+import { AirlineSettings } from '../components/AirlineSettings';
 import { BackupSettings } from '../components/BackupSettings';
+import { EmploymentSettings } from '../components/EmploymentSettings';
+import { EntryFormSettings } from '../components/EntryFormSettings';
+import { FlightNumberText } from '../components/FlightNumberText';
 import { DriveSettings } from '../components/DriveSettings';
 import { useProfileDoc } from '../hooks/useProfileDoc';
 import { useShell } from './shellContext';
@@ -127,13 +132,18 @@ const STYLES: { value: FlightNumberStyle; label: string; example: string }[] = [
   { value: 'joined', label: 'Without a space', example: 'DL3939' },
 ];
 
+const MARKETING: { value: MarketingStyle; label: string }[] = [
+  { value: 'inline', label: 'On one line' },
+  { value: 'stacked', label: 'Partner’s code small above' },
+];
+
 const ORDERS: { value: NameOrder; label: string; example: string }[] = [
   { value: 'family-first', label: 'Last name first', example: 'Example, Pat' },
   { value: 'given-first', label: 'First name first', example: 'Pat Example' },
 ];
 
 export function SettingsRoute() {
-  const { prefs, setNameOrder, setFlightNumberStyle } = useShell();
+  const { prefs, setNameOrder, setFlightNumberStyle, setMarketingStyle } = useShell();
   /** Counts restores, so the pilot details are read again after one. */
   const [restores, setRestores] = useState(0);
   const onRestored = (backup: Backup) => {
@@ -141,6 +151,8 @@ export function SettingsRoute() {
     const style = backup.settings['app.flightNumberStyle'];
     if (order === 'family-first' || order === 'given-first') setNameOrder(order);
     if (style === 'spaced' || style === 'joined') setFlightNumberStyle(style);
+    const marketing = backup.settings['app.marketingStyle'];
+    if (marketing === 'inline' || marketing === 'stacked') setMarketingStyle(marketing);
     setRestores((n) => n + 1);
   };
   return (
@@ -148,6 +160,8 @@ export function SettingsRoute() {
       <div className="screen-inner">
         <h1 className="screen-title">Settings</h1>
         <PilotSettings key={restores} />
+        <EmploymentSettings key={`jobs-${restores}`} />
+        <AirlineSettings key={`airlines-${restores}`} />
         <fieldset className="settings-group">
           <legend className="section-title">People’s names</legend>
           <p className="lede">
@@ -189,7 +203,33 @@ export function SettingsRoute() {
               </label>
             ))}
           </div>
+          <p className="lede">
+            For a regional flight sold under a partner’s code, the partner’s code is shown with the
+            operating number:
+          </p>
+          <div className="check-list">
+            {MARKETING.map((choice) => (
+              <label key={choice.value} className="check">
+                <input
+                  type="radio"
+                  name="marketing-style"
+                  checked={prefs.marketingStyle === choice.value}
+                  onChange={() => setMarketingStyle(choice.value)}
+                />
+                <span>{choice.label}</span>
+                <span className="muted flight-number-example">
+                  <FlightNumberText
+                    flightNumber="SKW5123"
+                    marketingCarrier="DL"
+                    spacing={prefs.flightNumberStyle}
+                    marketingStyle={choice.value}
+                  />
+                </span>
+              </label>
+            ))}
+          </div>
         </fieldset>
+        <EntryFormSettings key={`form-${restores}`} />
         <BackupSettings onRestored={onRestored} />
         <DriveSettings onRestored={onRestored} />
       </div>

@@ -254,6 +254,7 @@ function LogbookView({ logbook, bookId }: { logbook: Logbook; bookId: BookId }) 
           ) : (
             <Ledger
               flightNumberStyle={prefs.flightNumberStyle}
+              marketingStyle={prefs.marketingStyle}
               label={`${BOOK_LABELS[bookId]} entries`}
               items={items}
               totals={totals}

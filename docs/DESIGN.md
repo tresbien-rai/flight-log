@@ -438,6 +438,13 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **Backup version 2** carries the corrections and the new documents (`employment`, `airlines`, `profileSettings`); a version 1 file is migrated on reading (`fixtures/backup/v1.json` and `v2.json` are both tested). The restore confirmation counts typed flights and corrections.
 - **Drive pruning:** after an upload that keeps a dated copy, copies older than 60 days are moved to Drive's trash, except the first of each month (`backupsToPrune`). Files with other names in the folder are never touched; a failure to prune does not fail the sync.
 
+**As built (milestone 9, step 9c): Settings.**
+
+- **Employment** (`EmploymentSettings`): jobs with airline, first and last day (empty for the present job), usual seat, operating rule, and partners when they differ from the airline's list. Overlapping jobs are allowed and flagged; the later start wins.
+- **Airlines** (`AirlineSettings`): the starter list with the pilot's additions and corrections on top, marked "added" or "changed"; a change to a starter airline can be undone.
+- **Flight numbers:** besides the spacing, the partner's code is shown on one line (`SKW(DL) 5123`) or set small above the operating number (`FlightNumberText`, a ruby annotation that screen readers hear as the one-line form). The ledger and entry detail use it. Search finds a regional flight by its operating number, its partner's number (`DL5123`, `DL 5123`) or the digits alone. The choice (`app.marketingStyle`) travels in the backup with the other display settings.
+- **Entry form** (`EntryFormSettings`): per profile, a switch for each optional part of the form.
+
 Profiles are data, not code, so a new kind of flying (Part 135, a second airline) is a new profile, not a new screen. Night time and the day/night split of landings are computed from times and airport positions whenever those are known, and can be overridden.
 
 ---
