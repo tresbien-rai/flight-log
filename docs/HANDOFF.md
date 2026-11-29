@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 8, second part (Drive sign-in trial built, not yet tried by the pilot). Next: try it on the iPad, then Drive sync.
+Last updated: milestone 8, Drive sign-in trial with two sign-in methods and an attempt record. Next: the pilot tries both, then Drive sync with whichever works.
 
 ## State
 
@@ -243,19 +243,34 @@ the iPad home-screen app.
 A new table or profile document must be added to the backup (`BackupContents`, `collectBackup`,
 `restoreBackup`, `replaceAll`) with a new version and migration, or it will not survive a restore.
 
-**Drive sign-in trial (built, waiting on the pilot's setup and the iPad).** Settings → Google
-Drive (trial) signs in with Google Identity Services' token client (`drive.file` scope; the
-script is loaded only on the tap, `src/app/lib/googleSignIn.ts`) and writes and reads back
-`sign-in-test.json` in a visible "Flight Log" folder in the pilot's Drive
-(`src/storage/drive.ts`: a `DriveApi` interface, a `fetch` version and an in-memory fake;
-`src/app/components/DriveTrial.tsx`). It reports whether it is running as the home-screen app,
-when the token expires, and, on failure, what Google said. No logbook data is sent.
+**Drive sign-in trial (built; first tries did not sign in).** Settings → Google Drive (trial)
+offers two ways to sign in and keeps a record of every attempt (setting `drive.trialLog`,
+shown on screen with the browser's user agent):
+
+- **A Google window**: Google Identity Services' token client (`drive.file` scope; the script
+  is loaded only on the tap, `src/app/lib/googleSignIn.ts`). On 2026-11-29 the pilot reported,
+  from Chrome in a browser tab, that the window opened, spun and closed by itself, once with an
+  "unable to reach address" error, and the page recorded nothing. The record now shows whether
+  Google answered, whether the page went to the background, and whether it was reloaded before
+  an answer came.
+- **Leaving the page**: a plain OAuth redirect (`src/app/lib/googleRedirect.ts`). The page goes
+  to Google and comes back to the app's root with the token in the fragment;
+  `takeRedirectResult` in `main.tsx` takes it before the router reads the fragment, checks the
+  `state` sent, wipes the token from the address and opens Settings. Needs the app's root
+  (`https://flight-log.up.railway.app/` and `http://localhost:5173/`, with the slash) under
+  **Authorised redirect URIs**; until then Google answers "This app's request is invalid".
+  This is the likelier way for an iPad home-screen app, where windows cannot report back.
+
+Either way, "Write a test file" writes and reads back `sign-in-test.json` in a visible "Flight
+Log" folder (`src/storage/drive.ts`: a `DriveApi` interface, a `fetch` version and an in-memory
+fake). No logbook data is sent.
 
 The pilot's Google Cloud project has its own client ID, set at build time as
 `VITE_GOOGLE_CLIENT_ID` (public, not a secret; on Railway, and in `.env.local` for local
 runs, which git ignores). The client lists **Authorised JavaScript origins**
 `https://flight-log.up.railway.app` and `http://localhost:5173` (scheme and host exactly, no
-path or trailing slash); redirect URIs are not used. Checked from this container against
+path or trailing slash). The redirect sign-in also needs the two roots, with a trailing slash,
+as redirect URIs. Checked from this container against
 Google itself on 2026-11-23: both origins are accepted, and any other gets "Error 400:
 origin_mismatch". To re-check an origin without a browser at that address, take the
 `/o/oauth2/v2/auth` URL the app opens, change its `origin` and `ss_domain` parameters, and
