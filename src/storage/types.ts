@@ -6,14 +6,24 @@
  * merged logbook (empty until the audit step exists).
  */
 import type { ConversionNote, ImportIssue, SourceId } from '@core/importers';
+import type { EntryEdits } from '@core/entries';
 import type { Logbook } from '@core/model';
 import type { AircraftEdits } from '@core/aircraft';
 import type { Decision } from '@core/reconcile';
 
 export const BOOK_IDS = ['main', 'logten', 'foreflight'] as const;
 
-/** Documents of the pilot's own that belong to no book: saved report layouts, the pilot profile. */
-export const PROFILE_DOCS = ['reportLayouts', 'pilot'] as const;
+/**
+ * Documents of the pilot's own that belong to no book: saved report layouts, the pilot
+ * profile, the employment timeline, the pilot's airlines, and the entry form's switches.
+ */
+export const PROFILE_DOCS = [
+  'reportLayouts',
+  'pilot',
+  'employment',
+  'airlines',
+  'profileSettings',
+] as const;
 export type ProfileDoc = (typeof PROFILE_DOCS)[number];
 export type BookId = (typeof BOOK_IDS)[number];
 
@@ -48,6 +58,7 @@ export interface StoreSnapshot {
   sources: SourceFile[];
   decisions: Decision[];
   aircraftEdits: AircraftEdits;
+  entryEdits: EntryEdits;
   documents: Partial<Record<ProfileDoc, unknown>>;
   /** Written over the settings with the same keys; every other setting is left alone. */
   settings: Record<string, unknown>;
@@ -80,6 +91,22 @@ export interface LogbookStore {
   saveAircraftEdits(edits: AircraftEdits): Promise<void>;
 
   /**
+   * Adds or replaces entries, people and airframes in a book by id, creating the book when it
+   * does not exist yet (the first entry typed on a new device). Nothing else in the book
+   * changes. Announced to subscribers.
+   */
+  putInBook(
+    book: BookId,
+    parts: Partial<Pick<Logbook, 'entries' | 'people' | 'airframes'>>,
+    at: string,
+  ): Promise<void>;
+
+  /** The pilot's corrections to imported entries, by entry id. See `src/core/entries/edits.ts`. */
+  loadEntryEdits(): Promise<EntryEdits>;
+  /** Replaces every correction. Announced: books depend on them. */
+  saveEntryEdits(edits: EntryEdits): Promise<void>;
+
+  /**
    * One of the pilot's own documents, as stored (callers check its shape), or undefined. Saving
    * one is not announced to subscribers: no book depends on it.
    */
@@ -99,6 +126,6 @@ export interface LogbookStore {
   getSetting<T>(key: string): Promise<T | undefined>;
   setSetting<T>(key: string, value: T): Promise<void>;
 
-  /** Called after any write to books, source files, decisions or aircraft edits (not settings). Returns an unsubscribe function. */
+  /** Called after any write to books, source files, decisions, aircraft edits or entry corrections (not settings). Returns an unsubscribe function. */
   subscribe(listener: () => void): () => void;
 }

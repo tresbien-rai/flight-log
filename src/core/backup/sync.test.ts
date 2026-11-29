@@ -5,6 +5,7 @@ import { parseBackup } from './backup';
 import {
   backupFingerprint,
   backupShape,
+  backupsToPrune,
   bulkBackupName,
   dailyBackupName,
   isBulkChange,
@@ -15,18 +16,19 @@ import {
 import type { Backup } from './types';
 
 function sample(): Backup {
-  const parsed = parseBackup(readFileSync('fixtures/backup/v1.json', 'utf8'));
+  const parsed = parseBackup(readFileSync('fixtures/backup/v2.json', 'utf8'));
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.backup;
 }
 
 const EMPTY: Backup = {
   format: 'flight-log-backup',
-  version: 1,
+  version: 2,
   createdAt: '2026-11-29T10:00:00Z',
   sources: [],
   decisions: [],
   aircraftEdits: NO_EDITS,
+  entryEdits: {},
   documents: {},
   settings: {},
 };
@@ -68,6 +70,9 @@ describe('isEmptyBackup', () => {
     expect(isEmptyBackup(EMPTY)).toBe(true);
     expect(isEmptyBackup(sample())).toBe(false);
     expect(isEmptyBackup({ ...EMPTY, documents: { pilot: {} } })).toBe(false);
+    expect(
+      isEmptyBackup({ ...EMPTY, entryEdits: { e1: { changes: { remarks: 'x' }, editedAt: 't' } } }),
+    ).toBe(false);
     expect(
       isEmptyBackup({ ...EMPTY, aircraftEdits: { ...NO_EDITS, types: { C172: { notes: 'x' } } } }),
     ).toBe(false);
@@ -163,5 +168,31 @@ describe('planSync', () => {
         memory: syncedAs(local),
       }),
     ).toEqual({ action: 'conflict' });
+  });
+});
+
+describe('backupsToPrune', () => {
+  it('keeps the last 60 days and the first copy of each older month', () => {
+    const names = [
+      'logbook-2026-11-28.json',
+      'logbook-2026-10-01.json',
+      'logbook-2026-10-01-0915.json',
+      'logbook-2026-08-03-1400.json',
+      'logbook-2026-08-03.json',
+      'logbook-2026-08-20.json',
+      'logbook-2026-07-31.json',
+      'notes.txt',
+      'logbook-copy.json',
+    ];
+    expect(backupsToPrune(names, '2026-11-29').sort()).toEqual([
+      'logbook-2026-08-03-1400.json',
+      'logbook-2026-08-20.json',
+    ]);
+  });
+
+  it('prunes nothing while everything is recent', () => {
+    expect(
+      backupsToPrune(['logbook-2026-11-01.json', 'logbook-2026-11-02.json'], '2026-11-29'),
+    ).toEqual([]);
   });
 });

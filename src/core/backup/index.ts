@@ -11,6 +11,7 @@ export { migrate, MIGRATIONS } from './migrate';
 export {
   BACKUP_FOLDER,
   backupFingerprint,
+  backupsToPrune,
   backupShape,
   bulkBackupName,
   dailyBackupName,

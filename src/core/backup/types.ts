@@ -9,6 +9,7 @@
  * `migrate.ts` and a saved sample of the old version in the tests.
  */
 import type { AircraftEdits } from '../aircraft';
+import type { EntryEdits } from '../entries';
 import type { ConversionNote, ImportIssue, SourceId } from '../importers';
 import type { Logbook } from '../model';
 import type { Decision } from '../reconcile';
@@ -16,8 +17,13 @@ import type { Decision } from '../reconcile';
 /** Marks a JSON file as one of ours, whatever it is called. */
 export const BACKUP_FORMAT = 'flight-log-backup';
 
-/** The version this code writes. Older versions are migrated on reading. */
-export const BACKUP_VERSION = 1;
+/**
+ * The version this code writes. Older versions are migrated on reading.
+ * - 1: milestone 8.
+ * - 2: milestone 9 adds `entryEdits`, and documents gain `employment`, `airlines` and
+ *   `profileSettings` (documents were always a free map, so only `entryEdits` needs a step).
+ */
+export const BACKUP_VERSION = 2;
 
 /** An export file exactly as it was imported. */
 export interface BackupSource {
@@ -44,6 +50,8 @@ export interface BackupContents {
   /** Every audit decision, ordered by `decisionKey`. */
   decisions: Decision[];
   aircraftEdits: AircraftEdits;
+  /** Corrections to imported entries in the merged logbook, by entry id. */
+  entryEdits: EntryEdits;
   /** The pilot's own documents by name (`reportLayouts`, `pilot`), as stored. */
   documents: Record<string, unknown>;
   /** The few settings worth keeping, by key. */
@@ -81,6 +89,10 @@ export interface BackupSummary {
   mainEntries: number | undefined;
   /** Types, aircraft and simulators the pilot has edited or added. */
   aircraftEdits: number;
+  /** Entries of the merged logbook typed in this app, not deleted. */
+  typedEntries: number;
+  /** Imported entries the pilot has corrected (or deleted). */
+  corrections: number;
   /** Names of the documents present. */
   documents: string[];
 }

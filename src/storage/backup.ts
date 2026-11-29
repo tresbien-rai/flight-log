@@ -17,19 +17,22 @@ export async function collectBackup(
   store: LogbookStore,
   deps: { now: () => string },
 ): Promise<Backup> {
-  const [files, decisions, aircraftEdits, docs, settings, main, books] = await Promise.all([
-    Promise.all(SOURCES.map((source) => store.loadSourceFile(source))),
-    store.listDecisions(),
-    store.loadAircraftEdits(),
-    Promise.all(PROFILE_DOCS.map((doc) => store.loadProfileDoc(doc))),
-    Promise.all(BACKUP_SETTINGS.map((key) => store.getSetting<unknown>(key))),
-    store.loadBook('main'),
-    store.listBooks(),
-  ]);
+  const [files, decisions, aircraftEdits, entryEdits, docs, settings, main, books] =
+    await Promise.all([
+      Promise.all(SOURCES.map((source) => store.loadSourceFile(source))),
+      store.listDecisions(),
+      store.loadAircraftEdits(),
+      store.loadEntryEdits(),
+      Promise.all(PROFILE_DOCS.map((doc) => store.loadProfileDoc(doc))),
+      Promise.all(BACKUP_SETTINGS.map((key) => store.getSetting<unknown>(key))),
+      store.loadBook('main'),
+      store.listBooks(),
+    ]);
   const contents: BackupContents = {
     sources: files.flatMap((file) => (file ? [file] : [])),
     decisions,
     aircraftEdits,
+    entryEdits,
     documents: {},
     settings: {},
   };
@@ -76,6 +79,7 @@ export async function restoreBackup(
     sources: backup.sources,
     decisions: backup.decisions,
     aircraftEdits: backup.aircraftEdits,
+    entryEdits: backup.entryEdits,
     documents: {},
     settings: {},
   };

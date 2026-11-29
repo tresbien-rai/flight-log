@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9a done (contracts in core). Next: 9b, storage and backup.
+Last updated: milestone 9, step 9b done (storing entries, backup version 2). Next: 9c, Settings.
 
 ## State
 
@@ -266,9 +266,6 @@ the page.
 
 Known gaps:
 
-- Dated copies in `backups/` are never pruned (each is about the size of the backup, 3–4 MB
-  with the real exports). Fine while changes are rare; prune (say, dailies for 60 days and the
-  first of each month) before manual entry makes daily changes normal.
 - Not tried on the iPad: the conflict and restore-from-Drive paths, and sync from the
   home-screen app over several days (the token lasts an hour, so the pilot signs in again each
   session).
@@ -302,20 +299,11 @@ is one pull request, merged when CI passes; contracts first, as before.
 - Entry edits: a correction to an imported entry kept apart from it (like aircraft edits);
   manual entries are `source.kind: 'manual'`; deletion is a tombstone.
 
-**9b. Storage and backup** — **next**. Notes from 9a: the starter airline list is a
-starting point (partners change with contracts); `finishDraft` takes an id and the time from
-the caller; corrections need a `profile` document (`entryEdits`) and must be applied after
-aircraft edits when a book is read.
+**9b. Storage and backup** — **done**; DESIGN §5 "step 9b" lists what exists. For 9d: save
+with `saveEntry(store, entry, at, newPeople)`; a new tail should go through aircraft edits
+(`added`) so it survives a rebuild; new crew members are passed as `newPeople`.
 
-- Writing, editing and deleting entries in My logbook; the correction layer.
-- "Build my logbook" replaces only imported entries and re-applies corrections; manual entries
-  are never touched.
-- Backup format version 2 (employment, airlines, profiles, entry corrections) with a
-  migration from version 1 and a saved sample; Drive sync carries it unchanged.
-- Prune dated copies on Drive (dailies for 60 days, then the first of each month), now that
-  changes will be daily.
-
-**9c. Settings:** employment timeline, airlines and partners, flight-number display, which
+**9c. Settings** — **next**: employment timeline, airlines and partners, flight-number display, which
 optional fields each profile shows.
 
 **9d. The airline entry form** (the main work):

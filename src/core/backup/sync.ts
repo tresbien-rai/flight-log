@@ -99,6 +99,7 @@ export function isEmptyBackup(backup: Backup): boolean {
     backup.decisions.length === 0 &&
     backup.main === undefined &&
     Object.keys(backup.documents).length === 0 &&
+    Object.keys(backup.entryEdits).length === 0 &&
     Object.values(backup.aircraftEdits).every((part) => Object.keys(part).length === 0)
   );
 }
@@ -130,4 +131,31 @@ export function planSync({ local, remote, backupNames, memory }: SyncInput): Syn
     return { action: 'upload', backupFirst: bulkBackupName(remote.modifiedTime) };
   }
   return backupNames.has(daily) ? { action: 'upload' } : { action: 'upload', backupFirst: daily };
+}
+
+const DATED = /^logbook-(\d{4})-(\d{2})-(\d{2})(?:-(\d{4}))?\.json$/;
+const DAY_MS = 86_400_000;
+
+/**
+ * Which dated copies in `backups/` can go: everything from the last `keepDays` days stays;
+ * from older months only the earliest copy of each month stays. Files with other names are
+ * the pilot's and are never touched.
+ */
+export function backupsToPrune(names: readonly string[], today: string, keepDays = 60): string[] {
+  const cutoff = Date.parse(`${today}T00:00:00Z`) - keepDays * DAY_MS;
+  const firstOfMonth = new Map<string, string>();
+  const old: { name: string; key: string }[] = [];
+  for (const name of names) {
+    const m = DATED.exec(name);
+    if (!m) continue;
+    const day = Date.parse(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`);
+    if (day >= cutoff) continue;
+    const key = `${m[1]}-${m[2]}-${m[3]}-${m[4] ?? '0000'}`;
+    const month = `${m[1]}-${m[2]}`;
+    old.push({ name, key });
+    const first = firstOfMonth.get(month);
+    if (first === undefined || key < first) firstOfMonth.set(month, key);
+  }
+  const keep = new Set(firstOfMonth.values());
+  return old.filter((f) => !keep.has(f.key)).map((f) => f.name);
 }

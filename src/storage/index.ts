@@ -20,3 +20,5 @@ export {
   syncWithDrive,
 } from './driveSync';
 export type { SyncOutcome } from './driveSync';
+export { deleteEntry, isImported, readMainBook, restoreEntry, saveEntry } from './entries';
+export type { SaveOutcome } from './entries';

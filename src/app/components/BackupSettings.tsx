@@ -22,6 +22,9 @@ const SOURCE_NAMES = { logten: 'LogTen Pro', foreflight: 'ForeFlight' } as const
 const DOCUMENT_NAMES: Record<string, string> = {
   pilot: 'Pilot details for the report',
   reportLayouts: 'Saved report layouts',
+  employment: 'Employment timeline',
+  airlines: 'Your airlines',
+  profileSettings: 'Entry form settings',
 };
 
 type Phase =
@@ -52,6 +55,20 @@ export function SummaryList({ summary }: { summary: BackupSummary }) {
           {SOURCE_NAMES[s.source]} export {s.fileName}, imported {formatImportedAt(s.importedAt)}
         </li>
       ))}
+      {summary.typedEntries > 0 ? (
+        <li>
+          {plural(summary.typedEntries, 'flight typed in this app', 'flights typed in this app')}
+        </li>
+      ) : null}
+      {summary.corrections > 0 ? (
+        <li>
+          {plural(
+            summary.corrections,
+            'correction to an imported flight',
+            'corrections to imported flights',
+          )}
+        </li>
+      ) : null}
       {summary.decisions > 0 ? <li>{plural(summary.decisions, 'audit decision')}</li> : null}
       {summary.aircraftEdits > 0 ? (
         <li>

@@ -82,8 +82,10 @@ export function reresolve(
 }
 
 /**
- * Writes the merged logbook as the `main` book, replacing what was there. An entry that was
- * already in `main` keeps its creation time and acknowledged findings.
+ * Writes the merged logbook as the `main` book, replacing what came from the imports. An entry
+ * that was already in `main` keeps its creation time and acknowledged findings. Entries typed
+ * in this app are kept as they are, with the people and aircraft they name; corrections to
+ * imported entries are kept apart and still apply (see `entries.ts`).
  */
 export async function writeMainBook(
   store: LogbookStore,
@@ -92,17 +94,53 @@ export async function writeMainBook(
 ): Promise<BookInfo> {
   const { logbook, notes } = toMergedLogbook(audit.resolution, audit, { airports: deps.airports });
   const now = deps.now();
-  const previous = new Map((await store.loadBook('main'))?.entries.map((e) => [e.id, e]));
-  const entries = logbook.entries.map((e) => {
-    const old = previous.get(e.id);
+  const old = await store.loadBook('main');
+  const previous = new Map(old?.entries.map((e) => [e.id, e]));
+  const merged = logbook.entries.map((e) => {
+    const before = previous.get(e.id);
     return {
       ...e,
-      createdAt: old?.createdAt ?? now,
+      createdAt: before?.createdAt ?? now,
       updatedAt: now,
-      acknowledged: old?.acknowledged ?? [],
+      acknowledged: before?.acknowledged ?? [],
     };
   });
+  const typed = (old?.entries ?? []).filter((e) => e.source.kind !== 'import');
+  const mergedIds = new Set(merged.map((e) => e.id));
+  const kept = typed.filter((e) => !mergedIds.has(e.id));
+  const missing = <T extends { id: string }>(
+    have: readonly T[],
+    from: readonly T[] | undefined,
+    used: Set<string>,
+  ) => {
+    const ids = new Set(have.map((x) => x.id));
+    return (from ?? []).filter((x) => used.has(x.id) && !ids.has(x.id));
+  };
+  const people = missing(
+    logbook.people,
+    old?.people,
+    new Set(kept.flatMap((e) => e.crew.map((c) => c.personId))),
+  );
+  const airframes = missing(
+    logbook.airframes,
+    old?.airframes,
+    new Set(kept.flatMap((e) => (e.airframeId ? [e.airframeId] : []))),
+  );
+  const entries = [...merged, ...kept];
   const info = { updatedAt: now, issues: [], notes };
-  await store.replaceBook('main', { ...logbook, entries }, info);
-  return { ...info, book: 'main', entryCount: entries.length };
+  await store.replaceBook(
+    'main',
+    {
+      ...logbook,
+      entries,
+      people: [...logbook.people, ...people],
+      airframes: [...logbook.airframes, ...airframes],
+    },
+    info,
+  );
+  return {
+    ...info,
+    book: 'main',
+    entryCount: entries.filter((e) => e.deletedAt === undefined).length,
+  };
 }

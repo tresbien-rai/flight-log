@@ -17,10 +17,11 @@ import {
 } from './index';
 
 const SAMPLE_V1 = readFileSync('fixtures/backup/v1.json', 'utf8');
+const SAMPLE_V2 = readFileSync('fixtures/backup/v2.json', 'utf8');
 const NOW = '2026-11-23T10:00:00Z';
 
-function sample(): Backup {
-  const parsed = parseBackup(SAMPLE_V1);
+function sample(text = SAMPLE_V2): Backup {
+  const parsed = parseBackup(text);
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.backup;
 }
@@ -29,11 +30,26 @@ const EMPTY: BackupContents = {
   sources: [],
   decisions: [],
   aircraftEdits: NO_EDITS,
+  entryEdits: {},
   documents: {},
   settings: {},
 };
 
 describe('the saved version 1 sample', () => {
+  it('reads, migrated to the present version with no corrections', () => {
+    const backup = sample(SAMPLE_V1);
+    expect(backup.version).toBe(BACKUP_VERSION);
+    expect(backup.entryEdits).toEqual({});
+    expect(backup.createdAt).toBe('2026-11-22T09:00:00Z');
+    expect(backup.sources.map((s) => s.source)).toEqual(['logten', 'foreflight']);
+    expect(backup.decisions).toHaveLength(2);
+    expect(backup.aircraftEdits.types).toEqual({ C172: { notes: 'Club trainer' } });
+    expect(backup.documents).toHaveProperty('pilot');
+    expect(backup.main?.logbook.entries.length).toBeGreaterThan(0);
+  });
+});
+
+describe('the saved version 2 sample', () => {
   it('reads', () => {
     const backup = sample();
     expect(backup.format).toBe(BACKUP_FORMAT);
@@ -44,31 +60,43 @@ describe('the saved version 1 sample', () => {
     expect(backup.sources[1]?.text).toBe(readFileSync('fixtures/pair/foreflight.csv', 'utf8'));
     expect(backup.decisions).toHaveLength(2);
     expect(backup.aircraftEdits.types).toEqual({ C172: { notes: 'Club trainer' } });
-    expect(backup.documents).toHaveProperty('pilot');
+    expect(Object.values(backup.entryEdits)).toEqual([
+      { changes: { remarks: 'Corrected in Flight Log.' }, editedAt: '2026-11-21T10:00:00Z' },
+    ]);
+    expect(Object.keys(backup.documents).sort()).toEqual([
+      'airlines',
+      'employment',
+      'pilot',
+      'profileSettings',
+      'reportLayouts',
+    ]);
     expect(backup.settings).toEqual({
       'app.nameOrder': 'given-first',
       'app.flightNumberStyle': 'joined',
     });
-    expect(backup.main?.logbook.entries.length).toBeGreaterThan(0);
+    expect(backup.main?.logbook.entries.some((e) => e.source.kind === 'manual')).toBe(true);
   });
 
   it('survives being written and read again unchanged', () => {
     const backup = sample();
     expect(parseBackup(serializeBackup(backup))).toEqual({ ok: true, backup });
-    expect(JSON.parse(serializeBackup(backup))).toEqual(JSON.parse(SAMPLE_V1));
+    expect(JSON.parse(serializeBackup(backup))).toEqual(JSON.parse(SAMPLE_V2));
   });
 
   it('summarises as counts', () => {
-    const summary = summarizeBackup(sample());
+    const backup = sample();
+    const summary = summarizeBackup(backup);
     expect(summary).toEqual({
       sources: [
         { source: 'logten', fileName: 'logten.txt', importedAt: '2026-11-20T09:00:00Z' },
         { source: 'foreflight', fileName: 'foreflight.csv', importedAt: '2026-11-20T09:00:00Z' },
       ],
       decisions: 2,
-      mainEntries: sample().main?.logbook.entries.length,
+      mainEntries: backup.main?.logbook.entries.length,
       aircraftEdits: 2,
-      documents: ['pilot', 'reportLayouts'],
+      typedEntries: 1,
+      corrections: 1,
+      documents: ['airlines', 'employment', 'pilot', 'profileSettings', 'reportLayouts'],
     });
     expect(isEmptySummary(summary)).toBe(false);
   });
