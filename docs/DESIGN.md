@@ -421,6 +421,15 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **Switching over:** the pilot intends to make this the only logbook once it has proved reliable, and may log in LogTen or ForeFlight in parallel while testing. Until the switch, a flight typed here and the same flight arriving in a later export must be recognised as one flight, not two.
 - **iPad only** until the app is stable; phones later, which is when merging two devices becomes necessary.
 
+**As built (milestone 9, step 9a): the contracts in core, no screens yet.**
+
+- `src/core/airlines`: `Airline` and `EmploymentPeriod`, a starter list of US mainline and regional airlines with each regional's partners (`STARTER_AIRLINES`, correctable), `airlineDirectory` (the pilot's airlines over the starter list), `employmentOn(date)`. Flight numbers: `readFlightNumber` (what is typed: `5123` plus a chosen partner, `DL5123`, `SKW5123`), `convertFlightNumber` (an imported marketing number by the employer on its date), `displayFlightNumber` (inline `SKW(DL)5123` or the parts for the stacked style, spaced or joined), `flightNumberSearchForms`. `Entry` gains `marketingCarrier`.
+- `src/core/profiles`: the four profiles as data: which parts of the form each shows (always, never, or switchable with a default), which durations follow the total, whether night and the PF landing are worked out. `isShown` applies the pilot's switches.
+- `src/core/entries`: drafts (`newDraft` with the employer's rule, seat and operator; `nextLeg`; `returnTrip`; `draftFromEntry` for edits) and `finishDraft`, which works out whatever the draft leaves out (total from block or hobbs, local date at departure, PIC or SIC by seat, cross-country and over-50-NM, night time along the great-circle route, PF takeoff and landing by day or night) and never overwrites a typed value; it refuses a draft with missing essentials or times out of order. Corrections to imported entries (`editBetween`, `applyEntryEdits`): only the changed fields, `null` for a cleared one, deletion as `deletedAt`.
+- `Entry` gains `events` (go-around or missed approach, with a reason); `goArounds` is their count. Crew gains a `cabin` role for flight attendants.
+- `src/core/time`: local clock times (`instantAtLocal`, `instantAfterLocal`, `localMinutesOf`, `utcMinutesOf`, `dayOffset` for +1 markers), correct across daylight-saving changes.
+- `src/core/aircraft`: `typeChangeOn` gives the conversion that logging a tail in a new type implies.
+
 Profiles are data, not code, so a new kind of flying (Part 135, a second airline) is a new profile, not a new screen. Night time and the day/night split of landings are computed from times and airport positions whenever those are known, and can be overridden.
 
 ---

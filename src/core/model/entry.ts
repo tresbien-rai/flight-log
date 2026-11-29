@@ -69,7 +69,16 @@ export interface Approach {
 }
 
 export type CrewRole =
-  'PIC' | 'SIC' | 'instructor' | 'student' | 'examiner' | 'observer' | 'passenger' | 'other';
+  | 'PIC'
+  | 'SIC'
+  | 'instructor'
+  | 'student'
+  | 'examiner'
+  | 'observer'
+  | 'passenger'
+  /** A flight attendant. Shown only when the profile switches cabin crew on. */
+  | 'cabin'
+  | 'other';
 
 export interface CrewMember {
   personId: string;
@@ -77,6 +86,15 @@ export interface CrewMember {
 }
 
 export type CustomValue = number | boolean | string;
+
+/** Something that happened on a flight that other apps leave to the remarks. */
+export type EntryEventKind = 'go-around' | 'missed-approach';
+
+export interface EntryEvent {
+  kind: EntryEventKind;
+  /** A few words from the pilot, e.g. "unstable below 1000 ft". */
+  reason?: string;
+}
 
 export interface Landings {
   dayFullStop: number;
@@ -107,7 +125,13 @@ export interface Entry {
 
   rule: OperatingRule;
   operatorId?: string;
+  /**
+   * The operating flight number as filed (`SKW5123`), or, in imported entries not yet
+   * converted, the number as the source had it (`DL5123`). See `src/core/airlines`.
+   */
   flightNumber?: string;
+  /** For a regional flight sold under a partner's code: that partner's IATA code (`DL`). */
+  marketingCarrier?: string;
 
   from?: string;
   /** Absent on a local flight that returned to `from`. */
@@ -130,7 +154,10 @@ export interface Entry {
   landings: Landings;
   approaches: Approach[];
   holds: number;
+  /** A count. Entries made in this app also keep each one in `events`, and the two agree. */
   goArounds: number;
+  /** Go-arounds and missed approaches with their reasons. Absent on imported entries. */
+  events?: EntryEvent[];
 
   crew: CrewMember[];
   /** Keyed by custom field id. */

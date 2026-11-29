@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9 planned with the pilot (manual entry). Next: slice 9a below.
+Last updated: milestone 9, step 9a done (contracts in core). Next: 9b, storage and backup.
 
 ## State
 
@@ -285,7 +285,7 @@ Known gaps:
 Goal: the app can become the master logbook (DESIGN §5, decisions of 2026-11-29). Each slice
 is one pull request, merged when CI passes; contracts first, as before.
 
-**9a. Contracts in core** (no UI)
+**9a. Contracts in core** (no UI) — **done**; DESIGN §5 "as built" lists what exists.
 
 - `Airline` (ICAO, IATA, name, regional partners) and the pilot's `Employment` periods
   (airline, from, to, seat, default rule); a starter list of airlines as data, editable.
@@ -302,7 +302,10 @@ is one pull request, merged when CI passes; contracts first, as before.
 - Entry edits: a correction to an imported entry kept apart from it (like aircraft edits);
   manual entries are `source.kind: 'manual'`; deletion is a tombstone.
 
-**9b. Storage and backup**
+**9b. Storage and backup** — **next**. Notes from 9a: the starter airline list is a
+starting point (partners change with contracts); `finishDraft` takes an id and the time from
+the caller; corrections need a `profile` document (`entryEdits`) and must be applied after
+aircraft edits when a book is read.
 
 - Writing, editing and deleting entries in My logbook; the correction layer.
 - "Build my logbook" replaces only imported entries and re-applies corrections; manual entries

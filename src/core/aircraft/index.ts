@@ -15,3 +15,5 @@ export {
 } from './edits';
 export type { AircraftEdits, AirframeEdit, DeviceEdit, TypeEdit } from './edits';
 export { silhouetteOf } from './silhouettes';
+export { typeChangeOn } from './conversion';
+export type { TypeChange } from './conversion';
