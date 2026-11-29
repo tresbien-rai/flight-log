@@ -11,3 +11,12 @@ export { AUDIT_SIDES, loadAudit, reresolve, writeMainBook } from './audit';
 export type { Audit, AuditOutcome } from './audit';
 export { createDriveApi, createMemoryDrive, DriveError, FOLDER_NAME } from './drive';
 export type { DriveApi, DriveFile } from './drive';
+export {
+  loadSyncMemory,
+  readDriveCopy,
+  replaceDriveCopy,
+  restoreFromDrive,
+  SYNC_MEMORY_SETTING,
+  syncWithDrive,
+} from './driveSync';
+export type { SyncOutcome } from './driveSync';

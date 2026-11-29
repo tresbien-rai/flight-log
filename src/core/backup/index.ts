@@ -8,3 +8,15 @@ export {
   toBackup,
 } from './backup';
 export { migrate, MIGRATIONS } from './migrate';
+export {
+  BACKUP_FOLDER,
+  backupFingerprint,
+  backupShape,
+  bulkBackupName,
+  dailyBackupName,
+  isBulkChange,
+  isEmptyBackup,
+  planSync,
+  REMOTE_FILE,
+} from './sync';
+export type { BackupShape, SyncInput, SyncMemory, SyncPlan } from './sync';

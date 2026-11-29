@@ -117,3 +117,55 @@ describe('createMemoryDrive', () => {
     await expect(drive.readFile('nope')).rejects.toMatchObject({ status: 404 });
   });
 });
+
+describe('folders, listing and copies', () => {
+  it('finds or creates a subfolder inside its parent', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(reply({ files: [] }))
+      .mockResolvedValueOnce(reply({ id: 'sub' }));
+    expect(await createDriveApi(() => 'tok', fetcher).ensureSubfolder('top', 'backups')).toBe(
+      'sub',
+    );
+    expect(decoded((fetcher.mock.calls[0] as [string])[0])).toContain("'top' in parents");
+    expect(JSON.parse((fetcher.mock.calls[1] as [string, RequestInit])[1].body as string)).toEqual({
+      name: 'backups',
+      mimeType: 'application/vnd.google-apps.folder',
+      parents: ['top'],
+    });
+  });
+
+  it('lists names in a folder', async () => {
+    const fetcher = vi.fn(async () =>
+      reply({ files: [{ id: '1', name: 'a.json', modifiedTime: 't' }] }),
+    );
+    expect(await createDriveApi(() => 'tok', fetcher).listNames('dir')).toEqual(['a.json']);
+    expect((fetcher.mock.calls[0] as unknown as [string])[0]).toContain('pageSize=1000');
+  });
+
+  it('copies on Drive’s side', async () => {
+    const fetcher = vi.fn(async () =>
+      reply({ id: 'c', name: 'b.json', modifiedTime: 't', size: '3' }),
+    );
+    expect(await createDriveApi(() => 'tok', fetcher).copyFile('a', 'dir', 'b.json')).toEqual({
+      id: 'c',
+      name: 'b.json',
+      modifiedTime: 't',
+      size: 3,
+    });
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain('/files/a/copy');
+    expect(JSON.parse(init.body as string)).toEqual({ name: 'b.json', parents: ['dir'] });
+  });
+
+  it('the in-memory Drive does the same', async () => {
+    const drive = createMemoryDrive(() => 't');
+    const top = await drive.ensureFolder();
+    const sub = await drive.ensureSubfolder(top, 'backups');
+    expect(await drive.ensureSubfolder(top, 'backups')).toBe(sub);
+    const file = await drive.putFile(top, 'logbook.json', 'data');
+    await drive.copyFile(file.id, sub, 'logbook-1.json');
+    expect(await drive.listNames(sub)).toEqual(['logbook-1.json']);
+    expect(await drive.listNames(top)).toEqual(['logbook.json']);
+  });
+});

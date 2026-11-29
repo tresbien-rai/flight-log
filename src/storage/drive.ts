@@ -18,6 +18,12 @@ export interface DriveFile {
 export interface DriveApi {
   /** The visible "Flight Log" folder, created if the app has not made one. Returns its id. */
   ensureFolder(): Promise<string>;
+  /** A folder of that name inside `parentId`, created if there is none. Returns its id. */
+  ensureSubfolder(parentId: string, name: string): Promise<string>;
+  /** Names of the files the app has put in the folder (not in the trash). */
+  listNames(folderId: string): Promise<string[]>;
+  /** Copies a file into a folder under a new name, on Drive's side. */
+  copyFile(fileId: string, folderId: string, name: string): Promise<DriveFile>;
   /** The file called `name` in the folder, if the app has put one there. */
   findFile(folderId: string, name: string): Promise<DriveFile | undefined>;
   /** Creates the file, or replaces its contents when one with that name exists. */
@@ -78,36 +84,70 @@ export function createDriveApi(
 
   const json = async <T>(response: Response) => (await response.json()) as T;
 
-  async function list(query: string): Promise<DriveFile[]> {
+  async function list(query: string, pageSize = 10): Promise<DriveFile[]> {
     const params = new URLSearchParams({
       q: query,
       fields: 'files(id,name,modifiedTime,size)',
       spaces: 'drive',
-      pageSize: '10',
+      pageSize: String(pageSize),
     });
     const body = await json<{ files?: (Omit<DriveFile, 'size'> & { size?: string })[] }>(
       await call(`${API}/files?${params}`),
     );
-    return (body.files ?? []).map(({ size, ...file }) => ({
-      ...file,
-      ...(size === undefined ? {} : { size: Number(size) }),
-    }));
+    return (body.files ?? []).map((file) => toFile(file));
+  }
+
+  const toFile = ({ size, ...rest }: Omit<DriveFile, 'size'> & { size?: string }): DriveFile => ({
+    ...rest,
+    ...(size === undefined ? {} : { size: Number(size) }),
+  });
+
+  async function folder(name: string, parentId?: string): Promise<string> {
+    const within = parentId ? ` and ${quote(parentId)} in parents` : '';
+    const found = await list(
+      `mimeType = '${FOLDER_MIME}' and name = ${quote(name)} and trashed = false${within}`,
+    );
+    if (found[0]) return found[0].id;
+    const created = await json<{ id: string }>(
+      await call(`${API}/files?fields=id`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          mimeType: FOLDER_MIME,
+          ...(parentId ? { parents: [parentId] } : {}),
+        }),
+      }),
+    );
+    return created.id;
   }
 
   return {
-    async ensureFolder() {
-      const found = await list(
-        `mimeType = '${FOLDER_MIME}' and name = ${quote(FOLDER_NAME)} and trashed = false`,
+    ensureFolder() {
+      return folder(FOLDER_NAME);
+    },
+
+    ensureSubfolder(parentId, name) {
+      return folder(name, parentId);
+    },
+
+    async listNames(folderId) {
+      const files = await list(`${quote(folderId)} in parents and trashed = false`, 1000);
+      return files.map((f) => f.name);
+    },
+
+    async copyFile(fileId, folderId, name) {
+      const file = await json<Omit<DriveFile, 'size'> & { size?: string }>(
+        await call(
+          `${API}/files/${encodeURIComponent(fileId)}/copy?fields=id,name,modifiedTime,size`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, parents: [folderId] }),
+          },
+        ),
       );
-      if (found[0]) return found[0].id;
-      const created = await json<{ id: string }>(
-        await call(`${API}/files?fields=id`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: FOLDER_NAME, mimeType: FOLDER_MIME }),
-        }),
-      );
-      return created.id;
+      return toFile(file);
     },
 
     async findFile(folderId, name) {
@@ -136,8 +176,7 @@ export function createDriveApi(
           body,
         }),
       );
-      const { size, ...rest } = file;
-      return { ...rest, ...(size === undefined ? {} : { size: Number(size) }) };
+      return toFile(file);
     },
 
     async readFile(id) {
@@ -151,13 +190,34 @@ export function createMemoryDrive(now: () => string = () => new Date().toISOStri
   files: Map<string, { file: DriveFile; text: string }>;
 } {
   const files = new Map<string, { file: DriveFile; text: string }>();
+  const folders = new Map<string, string>();
   let next = 1;
-  let folder: string | undefined;
-  return {
+  const folder = (key: string) => {
+    let id = folders.get(key);
+    if (!id) {
+      id = `folder-${next++}`;
+      folders.set(key, id);
+    }
+    return id;
+  };
+  const byId = (id: string) => [...files.values()].find((held) => held.file.id === id);
+  const drive: DriveApi & { files: typeof files } = {
     files,
     async ensureFolder() {
-      folder ??= `folder-${next++}`;
-      return folder;
+      return folder(FOLDER_NAME);
+    },
+    async ensureSubfolder(parentId, name) {
+      return folder(`${parentId}/${name}`);
+    },
+    async listNames(folderId) {
+      return [...files.keys()]
+        .filter((key) => key.startsWith(`${folderId}/`))
+        .map((key) => key.slice(folderId.length + 1));
+    },
+    async copyFile(fileId, folderId, name) {
+      const held = byId(fileId);
+      if (!held) throw new DriveError(404, 'File not found.');
+      return drive.putFile(folderId, name, held.text);
     },
     async findFile(folderId, name) {
       return files.get(`${folderId}/${name}`)?.file;
@@ -174,8 +234,10 @@ export function createMemoryDrive(now: () => string = () => new Date().toISOStri
       return file;
     },
     async readFile(id) {
-      for (const held of files.values()) if (held.file.id === id) return held.text;
-      throw new DriveError(404, 'File not found.');
+      const held = byId(id);
+      if (!held) throw new DriveError(404, 'File not found.');
+      return held.text;
     },
   };
+  return drive;
 }

@@ -1,6 +1,6 @@
 # Flight Log — Design Document
 
-Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–7 and the first half of milestone 8 (the backup file) are built; sections marked "as built" describe what exists, the rest is the plan.
+Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built; sections marked "as built" describe what exists, the rest is the plan.
 
 ## 1. What this is
 
@@ -188,7 +188,15 @@ This matters for three reasons. The logic is the valuable part and must be exhau
 - **File shape** (`src/core/backup/types.ts`): one JSON document, `format: "flight-log-backup"`, a `version` (now 1) and `createdAt`. Sources and decisions are written in a fixed order so the same data gives the same file. `parseBackup` refuses, with a reason, anything that is not JSON, not one of ours, from a newer version, or missing a part; it never half-reads. Migrations are pure steps in `src/core/backup/migrate.ts`, and `fixtures/backup/` keeps a synthetic sample of every version, read by the tests.
 - **Restore replaces, it does not merge.** Everything is prepared first and written in one transaction (`LogbookStore.replaceAll`), so a failure leaves the device as it was. The confirmation lists what the backup holds and what on the device is deleted, and offers to download the device's present contents first. An export file that can no longer be read into a book is still restored and reported. Display settings of the device (selected book, working report layout) are left alone. Merging is left to the two-device step.
 - **On screen:** Settings → Backup: download, share (where the device's share sheet takes files, as on an iPad), restore from a file, when the last backup was made on this device, and whether the browser has promised to keep the data (`navigator.storage.persist`).
-- **Order of the rest:** Drive sign-in is tried on the real iPad before sync is built on it; record-by-record merge of two devices waits until after manual entry (milestone 9), since nothing before then is typed on two devices. The Drive file will be this same backup shape.
+- **Order of the rest:** record-by-record merge of two devices waits until after manual entry (milestone 9), since nothing before then is typed on two devices.
+
+**As built (milestone 8, second part): Drive sync.**
+
+- **Sign-in.** Tried on the pilot's iPad on 2026-11-29: sign-in and a test write to Drive worked. Two ways are offered: "Sign in with Google" leaves the page for Google and comes back with the token (a plain OAuth redirect, `src/app/lib/googleRedirect.ts`; needs the app's root as an authorised redirect URI), and "Use a Google window instead" (Google Identity Services' token client). The token lasts about an hour, is kept in `sessionStorage` so a reload within the hour stays signed in, and is never written to the database or the backup. An expired or refused sign-in only pauses syncing.
+- **What is on Drive.** A visible "Flight Log" folder holding `logbook.json` (the backup file, §3.3 above) and a `backups` folder. Before `logbook.json` is replaced, Drive's present copy is copied (on Drive's side) to `backups/logbook-YYYY-MM-DD.json`, at most once per day, named by the day it was written, and always before an import, a rebuilt logbook, a restore or removed decisions, as `backups/logbook-YYYY-MM-DD-HHMM.json` (UTC).
+- **When.** While signed in: a few seconds after any change, every ten minutes, when the app comes back to the front, and on "Sync now". A sync uploads only when the data changed (`backupFingerprint`, which ignores the backup's own date).
+- **Never overwriting unseen work.** Each device remembers the Drive timestamp of the `logbook.json` it last wrote or read (`drive.sync` setting). If Drive's has changed since, the sync stops and asks: an empty device is offered Drive's logbook; a device with data chooses between replacing itself with Drive's and uploading its own (Drive's is copied to `backups` first). Nothing is merged; that is the two-device step. The plan is a pure function, `planSync` in `src/core/backup/sync.ts`; the glue is `src/storage/driveSync.ts`; the engine is `src/app/sync/DriveSyncProvider.tsx`, mounted in the app shell so it runs on every screen.
+- **A record** of sign-ins and syncs (`drive.record` setting) is shown in Settings with the browser's identity, for diagnosing sign-in on a device.
 
 ### 3.4 Hosting
 
@@ -631,7 +639,7 @@ interface DraftEntry {
 
 ## 11. Build order
 
-Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is under way: the backup file and restore are built (§3.3) and a Drive sign-in trial is in Settings; sync is next once sign-in is proved on the iPad, and two-device merge follows milestone 9.
+Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is next; merging two devices follows it.
 
 | #     | Milestone                                                     | What exists at the end                                                                            |
 | ----- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |

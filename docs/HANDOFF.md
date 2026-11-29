@@ -3,22 +3,22 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 8, Drive sign-in trial with two sign-in methods and an attempt record. Next: the pilot tries both, then Drive sync with whichever works.
+Last updated: milestone 8 done (backup file, Drive sync). Next: milestone 9, manual entry; two-device merge after it.
 
 ## State
 
-| Milestone                   | Status                         |
-| --------------------------- | ------------------------------ |
-| 0 Scaffold                  | done                           |
-| 1 Core model + importers    | done                           |
-| 2 Matching + diff           | done                           |
-| 3 Validation engine         | done                           |
-| 4 App shell + local storage | done, deployed                 |
-| 5 Audit UI                  | done                           |
-| 6 Aircraft management       | done                           |
-| 7 Experience report         | done                           |
-| 8 Drive sync + backups      | backup done; Drive trial built |
-| 9–10                        | not started (see DESIGN §11)   |
+| Milestone                   | Status                              |
+| --------------------------- | ----------------------------------- |
+| 0 Scaffold                  | done                                |
+| 1 Core model + importers    | done                                |
+| 2 Matching + diff           | done                                |
+| 3 Validation engine         | done                                |
+| 4 App shell + local storage | done, deployed                      |
+| 5 Audit UI                  | done                                |
+| 6 Aircraft management       | done                                |
+| 7 Experience report         | done                                |
+| 8 Drive sync + backups      | done (merge of two devices after 9) |
+| 9–10                        | not started (see DESIGN §11)        |
 
 - **Branch:** `main` exists and is what Railway deploys. Work happens on a branch and reaches
   `main` by pull request, merged by the agent once CI passes (see CLAUDE.md). In the
@@ -243,57 +243,38 @@ the iPad home-screen app.
 A new table or profile document must be added to the backup (`BackupContents`, `collectBackup`,
 `restoreBackup`, `replaceAll`) with a new version and migration, or it will not survive a restore.
 
-**Drive sign-in trial (built; first tries did not sign in).** Settings → Google Drive (trial)
-offers two ways to sign in and keeps a record of every attempt (setting `drive.trialLog`,
-shown on screen with the browser's user agent):
+**Drive sync (built; DESIGN §3.3 "as built", second part).** Settings → Google Drive. Sign-in
+was proved on the pilot's iPad on 2026-11-29 (sign-in and a test write worked; which of the two
+sign-in methods was used is not recorded here). While signed in the app uploads the backup file
+as `Flight Log/logbook.json` after changes, every ten minutes and on return to the app, keeping
+dated copies in `Flight Log/backups/`, and stops to ask rather than overwrite a `logbook.json`
+it has not seen. Code: `src/core/backup/sync.ts` (pure plan), `src/storage/drive.ts` (Drive
+calls, in-memory fake), `src/storage/driveSync.ts`, `src/app/sync/DriveSyncProvider.tsx`,
+`src/app/components/DriveSettings.tsx`, `src/app/lib/googleSignIn.ts` and `googleRedirect.ts`.
 
-- **A Google window**: Google Identity Services' token client (`drive.file` scope; the script
-  is loaded only on the tap, `src/app/lib/googleSignIn.ts`). On 2026-11-29 the pilot reported,
-  from Chrome in a browser tab, that the window opened, spun and closed by itself, once with an
-  "unable to reach address" error, and the page recorded nothing. The record now shows whether
-  Google answered, whether the page went to the background, and whether it was reloaded before
-  an answer came.
-- **Leaving the page**: a plain OAuth redirect (`src/app/lib/googleRedirect.ts`). The page goes
-  to Google and comes back to the app's root with the token in the fragment;
-  `takeRedirectResult` in `main.tsx` takes it before the router reads the fragment, checks the
-  `state` sent, wipes the token from the address and opens Settings. Needs the app's root
-  (`https://flight-log.up.railway.app/` and `http://localhost:5173/`, with the slash) under
-  **Authorised redirect URIs**; until then Google answers "This app's request is invalid".
-  This is the likelier way for an iPad home-screen app, where windows cannot report back.
+Google Cloud setup (the pilot's own project, client ID in `VITE_GOOGLE_CLIENT_ID` on Railway,
+public): authorised JavaScript origins `https://flight-log.up.railway.app` and
+`http://localhost:5173`; authorised redirect URIs the same with a trailing slash. While the
+project is unpublished, only listed test users can sign in and grants lapse after 7 days;
+publish it before relying on it. To check an origin or redirect URI without a browser at that
+address, open Google's `/o/oauth2/v2/auth` URL with the `origin` (window) or `redirect_uri`
+(redirect) changed and read the page.
 
-Either way, "Write a test file" writes and reads back `sign-in-test.json` in a visible "Flight
-Log" folder (`src/storage/drive.ts`: a `DriveApi` interface, a `fetch` version and an in-memory
-fake). No logbook data is sent.
+Known gaps:
 
-The pilot's Google Cloud project has its own client ID, set at build time as
-`VITE_GOOGLE_CLIENT_ID` (public, not a secret; on Railway, and in `.env.local` for local
-runs, which git ignores). The client lists **Authorised JavaScript origins**
-`https://flight-log.up.railway.app` and `http://localhost:5173` (scheme and host exactly, no
-path or trailing slash). The redirect sign-in also needs the two roots, with a trailing slash,
-as redirect URIs. Checked from this container against
-Google itself on 2026-11-23: both origins are accepted, and any other gets "Error 400:
-origin_mismatch". To re-check an origin without a browser at that address, take the
-`/o/oauth2/v2/auth` URL the app opens, change its `origin` and `ss_domain` parameters, and
-open it. While the project is unpublished
-("Testing"), only listed test users can sign in and grants lapse after 7 days; publish it
-before relying on it. Not yet tried: a real sign-in (needs the pilot's account), and above all
-sign-in from the iPad home-screen app. That is the known risk (popups in standalone mode,
-one-hour tokens with no silent renewal; DESIGN §3.1). If it fails there, the small
-token-exchange service of §3.1 is needed before anything else.
-
-**Then, in order:**
-
-1. **Sync:** upload `logbook.json` (the backup shape) to the "Flight Log" folder, and write
-   `backups/logbook-YYYY-MM-DD.json` at most once a day and before every import or bulk
-   change; show when the last successful sync was. An expired sign-in only delays sync.
-   `DriveApi` needs subfolder and dated-file support for this; tests use `createMemoryDrive`.
-   `toBackup` gives the same text for the same data apart from `createdAt`, which can be used
-   to skip an upload when nothing changed. Drop the trial section once sync replaces it.
-2. **After milestone 9, two devices:** merge on sync by record timestamps with tombstones, and
-   upload with a version check and retry on conflict (whether Drive's check is strong enough
-   is not verified). Entries have `createdAt` / `updatedAt` / `deletedAt` and decisions have
-   `decidedAt`; aircraft edits and profile documents have no timestamp and need one each, or
-   whole-document "newest wins".
+- Dated copies in `backups/` are never pruned (each is about the size of the backup, 3–4 MB
+  with the real exports). Fine while changes are rare; prune (say, dailies for 60 days and the
+  first of each month) before manual entry makes daily changes normal.
+- Not tried on the iPad: the conflict and restore-from-Drive paths, and sync from the
+  home-screen app over several days (the token lasts an hour, so the pilot signs in again each
+  session).
+- No sign of sync state outside Settings. A small indicator in the header would help once
+  manual entry makes changes routine.
+- Two devices: conflicts are detected, not merged. Merge (DESIGN §3.3) after milestone 9.
+  Entries have `createdAt` / `updatedAt` / `deletedAt` and decisions have `decidedAt`;
+  aircraft edits and profile documents have no timestamp and need one each, or whole-document
+  "newest wins".
+- The `drive.trialLog` setting from the sign-in trial is left on the device, unused.
 
 ## Asked for, for manual entry (milestone 9)
 
