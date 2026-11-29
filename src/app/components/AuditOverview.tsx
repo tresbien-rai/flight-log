@@ -409,6 +409,12 @@ export function AuditOverview({
         ) : (
           <p>Not built yet.</p>
         )}
+        {main ? (
+          <p className="detail-note">
+            Rebuilding replaces only the flights that came from the two exports. Flights you typed
+            in this app, and your corrections to imported flights, are kept.
+          </p>
+        ) : null}
         {openCount > 0 ? (
           <p className="detail-note">
             You can build it now and again later; {plural(openCount, 'thing is', 'things are')}{' '}

@@ -7,5 +7,6 @@ silently stop older backups from restoring.
 | File      | Version | Holds                                                                         |
 | --------- | ------- | ----------------------------------------------------------------------------- |
 | `v1.json` | 1       | Both exports, two bulk decisions, two aircraft edits, pilot details, settings |
+| `v2.json` | 2       | As v1, plus a typed entry, a correction, employment, airlines, form switches  |
 
 When the format changes, add the new version's sample here and keep the old ones.

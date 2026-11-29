@@ -8,6 +8,7 @@ import {
   backupFingerprint,
   backupShape,
   bulkBackupName,
+  backupsToPrune,
   parseBackup,
   planSync,
   REMOTE_FILE,
@@ -23,7 +24,7 @@ import type { LogbookStore } from './types';
 export const SYNC_MEMORY_SETTING = 'drive.sync';
 
 export type SyncOutcome =
-  | { kind: 'uploaded'; at: string; keptCopy?: string }
+  | { kind: 'uploaded'; at: string; keptCopy?: string; pruned?: number }
   | { kind: 'unchanged'; at: string }
   | { kind: 'empty' }
   | { kind: 'offer-restore'; remoteModified: string }
@@ -64,7 +65,40 @@ async function upload(
   }
   const written = await drive.putFile(folder, REMOTE_FILE, serializeBackup(local));
   await remember(store, local, written.modifiedTime, at);
-  return copy ? { kind: 'uploaded', at, keptCopy: copy.name } : { kind: 'uploaded', at };
+  const outcome: SyncOutcome = copy
+    ? { kind: 'uploaded', at, keptCopy: copy.name }
+    : { kind: 'uploaded', at };
+  if (copy) {
+    const pruned = await prune(drive, folder, at);
+    if (pruned > 0) outcome.pruned = pruned;
+  }
+  return outcome;
+}
+
+/**
+ * Moves old dated copies to Drive's trash (see `backupsToPrune`). A failure here does not
+ * fail the sync: the upload has happened, and the next sync tries again.
+ */
+async function prune(drive: DriveApi, folder: string, at: string): Promise<number> {
+  try {
+    const backups = await drive.ensureSubfolder(folder, BACKUP_FOLDER);
+    const files = await drive.listFiles(backups);
+    const doomed = new Set(
+      backupsToPrune(
+        files.map((f) => f.name),
+        at.slice(0, 10),
+      ),
+    );
+    let count = 0;
+    for (const file of files) {
+      if (!doomed.has(file.name)) continue;
+      await drive.trashFile(file.id);
+      count++;
+    }
+    return count;
+  } catch {
+    return 0;
+  }
 }
 
 /**

@@ -2,6 +2,7 @@ import type { SourceId } from '@core/importers';
 import type { Logbook } from '@core/model';
 import { NO_EDITS, type AircraftEdits } from '@core/aircraft';
 import { decisionKey, type Decision } from '@core/reconcile';
+import type { EntryEdits } from '@core/entries';
 import {
   BOOK_IDS,
   type BookId,
@@ -18,6 +19,7 @@ export function createMemoryStore(): LogbookStore & { settings: Map<string, unkn
   const sources = new Map<SourceId, SourceFile>();
   const decisions = new Map<string, Decision>();
   let aircraftEdits: AircraftEdits = NO_EDITS;
+  let entryEdits: EntryEdits = {};
   const listeners = new Set<() => void>();
   const notify = () => queueMicrotask(() => [...listeners].forEach((l) => l()));
 
@@ -49,6 +51,31 @@ export function createMemoryStore(): LogbookStore & { settings: Map<string, unkn
       aircraftEdits = edits;
       notify();
     },
+    putInBook: async (book, parts, at) => {
+      const held = books.get(book) ?? {
+        logbook: { entries: [], airframes: [], aircraftTypes: [], devices: [], people: [] },
+        info: { book, updatedAt: at, issues: [], notes: [], entryCount: 0 },
+      };
+      const upsert = <T extends { id: string }>(list: T[], more: T[] | undefined) => {
+        const byId = new Map(list.map((x) => [x.id, x]));
+        for (const x of more ?? []) byId.set(x.id, x);
+        return [...byId.values()];
+      };
+      const logbook = {
+        ...held.logbook,
+        entries: upsert(held.logbook.entries, parts.entries),
+        people: upsert(held.logbook.people, parts.people),
+        airframes: upsert(held.logbook.airframes, parts.airframes),
+      };
+      const entryCount = logbook.entries.filter((e) => e.deletedAt === undefined).length;
+      books.set(book, { logbook, info: { ...held.info, updatedAt: at, entryCount } });
+      notify();
+    },
+    loadEntryEdits: async () => entryEdits,
+    saveEntryEdits: async (edits) => {
+      entryEdits = edits;
+      notify();
+    },
     loadProfileDoc: async (doc) => profileDocs.get(doc),
     saveProfileDoc: async (doc, value) => {
       profileDocs.set(doc, value);
@@ -71,6 +98,7 @@ export function createMemoryStore(): LogbookStore & { settings: Map<string, unkn
       decisions.clear();
       for (const d of snapshot.decisions) decisions.set(decisionKey(d), d);
       aircraftEdits = snapshot.aircraftEdits;
+      entryEdits = snapshot.entryEdits;
       profileDocs.clear();
       for (const [doc, value] of Object.entries(snapshot.documents)) profileDocs.set(doc, value);
       for (const [key, value] of Object.entries(snapshot.settings)) settings.set(key, value);

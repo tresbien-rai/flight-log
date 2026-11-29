@@ -1,12 +1,14 @@
 import type { Table } from 'dexie';
 import type { Logbook } from '@core/model';
 import { completeEdits, type AircraftEdits } from '@core/aircraft';
+import { completeEntryEdits } from '@core/entries';
 import { decisionKey } from '@core/reconcile';
 import { FlightLogDb, type Row } from './db';
 import { BOOK_IDS, type BookId, type LogbookStore } from './types';
 
 const CHANNEL_NAME = 'flight-log';
 const AIRCRAFT_EDITS = 'aircraftEdits';
+const ENTRY_EDITS = 'entryEdits';
 
 function withBook<T extends object>(book: BookId, items: readonly T[]): Row<T>[] {
   return items.map((item) => ({ ...item, book }));
@@ -148,6 +150,35 @@ export function createDexieStore(db: FlightLogDb = new FlightLogDb()): LogbookSt
       announce();
     },
 
+    async putInBook(book, parts, at) {
+      await db.transaction('rw', [...bookTables, db.books], async () => {
+        if (parts.entries?.length) await db.entries.bulkPut(withBook(book, parts.entries));
+        if (parts.people?.length) await db.people.bulkPut(withBook(book, parts.people));
+        if (parts.airframes?.length) await db.airframes.bulkPut(withBook(book, parts.airframes));
+        const entryCount = await db.entries
+          .where('book')
+          .equals(book)
+          .filter((e) => e.deletedAt === undefined)
+          .count();
+        const info = await db.books.get(book);
+        await db.books.put(
+          info
+            ? { ...info, entryCount, updatedAt: at }
+            : { book, updatedAt: at, issues: [], notes: [], entryCount },
+        );
+      });
+      announce();
+    },
+
+    async loadEntryEdits() {
+      return completeEntryEdits((await db.profile.get(ENTRY_EDITS))?.value);
+    },
+
+    async saveEntryEdits(edits) {
+      await db.profile.put({ key: ENTRY_EDITS, value: edits });
+      announce();
+    },
+
     async loadProfileDoc(doc) {
       return (await db.profile.get(`doc:${doc}`))?.value;
     },
@@ -187,6 +218,7 @@ export function createDexieStore(db: FlightLogDb = new FlightLogDb()): LogbookSt
             snapshot.decisions.map((decision) => ({ key: decisionKey(decision), decision })),
           );
           await db.profile.put({ key: AIRCRAFT_EDITS, value: snapshot.aircraftEdits });
+          await db.profile.put({ key: ENTRY_EDITS, value: snapshot.entryEdits });
           await db.profile.bulkPut(
             Object.entries(snapshot.documents).map(([doc, value]) => ({
               key: `doc:${doc}`,

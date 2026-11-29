@@ -167,3 +167,57 @@ describe('syncWithDrive', () => {
     await expect(readDriveCopy(drive)).rejects.toThrow(/cannot be read/);
   });
 });
+
+describe('pruning dated copies', () => {
+  it('moves old copies to the trash after an upload that keeps one', async () => {
+    const now = clock('2026-11-28T09:00:00.000Z');
+    const drive = createMemoryDrive(now);
+    const store = await deviceWithLogten(now);
+    await syncWithDrive(store, drive, { now });
+    const backups = await drive.ensureSubfolder(await drive.ensureFolder(), 'backups');
+    for (const name of [
+      'logbook-2026-08-03.json',
+      'logbook-2026-08-20.json',
+      'logbook-2026-11-01.json',
+      'my-notes.json',
+    ]) {
+      await drive.putFile(backups, name, '{}');
+    }
+    await store.saveProfileDoc('pilot', {
+      name: 'Pat Example',
+      certificates: [],
+      medical: { class: '' },
+    });
+    const outcome = await syncWithDrive(store, drive, { now });
+    expect(outcome).toMatchObject({
+      kind: 'uploaded',
+      keptCopy: 'logbook-2026-11-28.json',
+      pruned: 1,
+    });
+    expect((await drive.listNames(backups)).sort()).toEqual([
+      'logbook-2026-08-03.json',
+      'logbook-2026-11-01.json',
+      'logbook-2026-11-28.json',
+      'my-notes.json',
+    ]);
+  });
+
+  it('does not fail the sync when pruning fails', async () => {
+    const now = clock('2026-11-28T09:00:00.000Z');
+    const drive = createMemoryDrive(now);
+    const store = await deviceWithLogten(now);
+    await syncWithDrive(store, drive, { now });
+    drive.trashFile = async () => {
+      throw new Error('nope');
+    };
+    const backups = await drive.ensureSubfolder(await drive.ensureFolder(), 'backups');
+    await drive.putFile(backups, 'logbook-2026-08-20.json', '{}');
+    await drive.putFile(backups, 'logbook-2026-08-21.json', '{}');
+    await store.saveProfileDoc('pilot', {
+      name: 'Pat Example',
+      certificates: [],
+      medical: { class: '' },
+    });
+    expect((await syncWithDrive(store, drive, { now })).kind).toBe('uploaded');
+  });
+});

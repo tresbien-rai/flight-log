@@ -2,6 +2,7 @@
  * Writing and reading the backup file. Pure. See `types.ts` for the shape.
  */
 import { completeEdits } from '../aircraft';
+import { completeEntryEdits } from '../entries';
 import type { SourceId } from '../importers';
 import { decisionKey, type Decision } from '../reconcile';
 import { migrate } from './migrate';
@@ -39,6 +40,7 @@ export function toBackup(contents: BackupContents, createdAt: string): Backup {
       .sort((a, b) => compare(a.key, b.key))
       .map((keyed) => keyed.decision),
     aircraftEdits: contents.aircraftEdits,
+    entryEdits: contents.entryEdits,
     documents: contents.documents,
     settings: contents.settings,
   };
@@ -158,6 +160,7 @@ export function parseBackup(text: string): BackupParse {
       sources: readSources(current.sources),
       decisions: readDecisions(current.decisions),
       aircraftEdits: completeEdits(current.aircraftEdits),
+      entryEdits: completeEntryEdits(current.entryEdits),
       documents: isRecord(current.documents) ? current.documents : {},
       settings: isRecord(current.settings) ? current.settings : {},
     };
@@ -183,6 +186,11 @@ export function summarizeBackup(contents: BackupContents): BackupSummary {
     })),
     decisions: contents.decisions.length,
     mainEntries: contents.main?.logbook.entries.filter((e) => e.deletedAt === undefined).length,
+    typedEntries:
+      contents.main?.logbook.entries.filter(
+        (e) => e.deletedAt === undefined && e.source.kind !== 'import',
+      ).length ?? 0,
+    corrections: Object.keys(contents.entryEdits).length,
     aircraftEdits:
       Object.keys(edits.types).length +
       Object.keys(edits.airframes).length +
@@ -199,6 +207,7 @@ export function isEmptySummary(summary: BackupSummary): boolean {
     summary.decisions === 0 &&
     summary.mainEntries === undefined &&
     summary.aircraftEdits === 0 &&
+    summary.corrections === 0 &&
     summary.documents.length === 0
   );
 }

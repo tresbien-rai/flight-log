@@ -22,6 +22,10 @@ export interface DriveApi {
   ensureSubfolder(parentId: string, name: string): Promise<string>;
   /** Names of the files the app has put in the folder (not in the trash). */
   listNames(folderId: string): Promise<string[]>;
+  /** The files the app has put in the folder (not in the trash). */
+  listFiles(folderId: string): Promise<DriveFile[]>;
+  /** Moves a file to Drive's trash, where it can be recovered for 30 days. */
+  trashFile(fileId: string): Promise<void>;
   /** Copies a file into a folder under a new name, on Drive's side. */
   copyFile(fileId: string, folderId: string, name: string): Promise<DriveFile>;
   /** The file called `name` in the folder, if the app has put one there. */
@@ -132,8 +136,19 @@ export function createDriveApi(
     },
 
     async listNames(folderId) {
-      const files = await list(`${quote(folderId)} in parents and trashed = false`, 1000);
-      return files.map((f) => f.name);
+      return (await this.listFiles(folderId)).map((f) => f.name);
+    },
+
+    listFiles(folderId) {
+      return list(`${quote(folderId)} in parents and trashed = false`, 1000);
+    },
+
+    async trashFile(fileId) {
+      await call(`${API}/files/${encodeURIComponent(fileId)}?fields=id`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trashed: true }),
+      });
     },
 
     async copyFile(fileId, folderId, name) {
@@ -210,9 +225,15 @@ export function createMemoryDrive(now: () => string = () => new Date().toISOStri
       return folder(`${parentId}/${name}`);
     },
     async listNames(folderId) {
-      return [...files.keys()]
-        .filter((key) => key.startsWith(`${folderId}/`))
-        .map((key) => key.slice(folderId.length + 1));
+      return (await drive.listFiles(folderId)).map((f) => f.name);
+    },
+    async listFiles(folderId) {
+      return [...files.entries()]
+        .filter(([key]) => key.startsWith(`${folderId}/`))
+        .map(([, held]) => held.file);
+    },
+    async trashFile(fileId) {
+      for (const [key, held] of files) if (held.file.id === fileId) files.delete(key);
     },
     async copyFile(fileId, folderId, name) {
       const held = byId(fileId);

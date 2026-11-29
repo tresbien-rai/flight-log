@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseBackup } from '@core/backup';
 import SAMPLE from '../../../fixtures/backup/v1.json?raw';
+import SAMPLE_V2 from '../../../fixtures/backup/v2.json?raw';
 import foreflightText from '../../../fixtures/pair/foreflight.csv?raw';
 import logtenText from '../../../fixtures/pair/logten.txt?raw';
 import { importFile } from '@storage/index';
@@ -159,5 +160,22 @@ describe('backup in settings', () => {
     expect(
       await screen.findByText('This backup is from a newer version of Flight Log.'),
     ).toBeVisible();
+  });
+
+  it('restores a version 2 backup with typed flights and corrections', async () => {
+    const user = userEvent.setup();
+    const store = createMemoryStore();
+    renderApp(store, '/settings');
+    await user.upload(await screen.findByLabelText('Backup file'), sampleFile(SAMPLE_V2));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Restore this backup?' });
+    expect(within(dialog).getByText('1 flight typed in this app')).toBeVisible();
+    expect(within(dialog).getByText('1 correction to an imported flight')).toBeVisible();
+    expect(within(dialog).getByText('Employment timeline')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Restore this backup' }));
+    expect(await screen.findByText(/Restored the backup of/)).toBeVisible();
+    expect(Object.keys(await store.loadEntryEdits())).toHaveLength(1);
+    expect(await store.loadProfileDoc('employment')).toEqual([
+      { id: 'job-1', airline: 'SKW', from: '2024-01-15', seat: 'PIC', rule: '121' },
+    ]);
   });
 });

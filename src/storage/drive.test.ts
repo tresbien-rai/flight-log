@@ -169,3 +169,23 @@ describe('folders, listing and copies', () => {
     expect(await drive.listNames(top)).toEqual(['logbook.json']);
   });
 });
+
+describe('listing files and the trash', () => {
+  it('lists files with their ids and moves one to the trash', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        reply({ files: [{ id: '1', name: 'a.json', modifiedTime: 't', size: '2' }] }),
+      )
+      .mockResolvedValueOnce(reply({ id: '1' }));
+    const drive = createDriveApi(() => 'tok', fetcher);
+    expect(await drive.listFiles('dir')).toEqual([
+      { id: '1', name: 'a.json', modifiedTime: 't', size: 2 },
+    ]);
+    await drive.trashFile('1');
+    const [url, init] = fetcher.mock.calls[1] as [string, RequestInit];
+    expect(url).toContain('/files/1?');
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body as string)).toEqual({ trashed: true });
+  });
+});
