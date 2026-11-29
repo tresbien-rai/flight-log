@@ -184,3 +184,14 @@
   padding-left: 20px;
   list-style: disc;
 }
+
+.trial-log ol {
+  margin: 4px 0;
+  padding-left: 20px;
+  font-size: var(--fs-s);
+}
+
+.trial-agent {
+  font-size: var(--fs-s);
+  overflow-wrap: anywhere;
+}
