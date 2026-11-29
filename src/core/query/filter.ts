@@ -1,3 +1,4 @@
+import { flightNumberSearchForms } from '../airlines/flightNumbers';
 import { formatFlightNumber } from '../importers/normalize/flightNumber';
 import type { Entry } from '../model';
 import type { EntryFilter, LogbookIndex } from './types';
@@ -31,8 +32,18 @@ function searchText(entry: Entry, index: LogbookIndex): string {
     entry.to,
     entry.route,
     entry.flightNumber,
-    // Found whether the query is typed `DL3939` or `DL 3939`.
+    // Found whether the query is typed `DL3939` or `DL 3939`, and, for a regional flight,
+    // by the partner's number (`DL5123` for `SKW5123` marketed by DL) or the digits alone.
     entry.flightNumber && formatFlightNumber(entry.flightNumber, 'spaced'),
+    ...(entry.flightNumber
+      ? flightNumberSearchForms({
+          flightNumber: entry.flightNumber,
+          marketingCarrier: entry.marketingCarrier,
+        })
+      : []),
+    entry.flightNumber && entry.marketingCarrier
+      ? `${entry.marketingCarrier} ${entry.flightNumber.replace(/^[A-Z]{3}(?=\d)/, '')}`
+      : undefined,
     type?.id,
     type?.model,
     ...entry.crew.map((c) => index.person(c.personId)?.name),

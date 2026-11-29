@@ -1,4 +1,5 @@
-import { CUSTOM_FIELDS, formatFlightNumber } from '@core/importers';
+import { CUSTOM_FIELDS } from '@core/importers';
+import { FlightNumberText } from './FlightNumberText';
 import type { DisplayPrefs } from '../lib/prefs';
 import { personName } from '../lib/names';
 import { useEffect, useRef, type ReactNode } from 'react';
@@ -254,8 +255,14 @@ export function EntryDetail({
                 ['Route', entry.route],
                 [
                   'Flight number',
-                  entry.flightNumber &&
-                    formatFlightNumber(entry.flightNumber, prefs.flightNumberStyle),
+                  entry.flightNumber && (
+                    <FlightNumberText
+                      flightNumber={entry.flightNumber}
+                      marketingCarrier={entry.marketingCarrier}
+                      spacing={prefs.flightNumberStyle}
+                      marketingStyle={prefs.marketingStyle}
+                    />
+                  ),
                 ],
                 ['Operating rule', RULE_NAMES[entry.rule]],
               ]}

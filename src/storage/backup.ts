@@ -8,7 +8,11 @@ import { convertSource } from './importFile';
 import { PROFILE_DOCS, type BookInfo, type LogbookStore, type StoreSnapshot } from './types';
 
 /** The settings a backup carries. The rest are display choices of one device. */
-export const BACKUP_SETTINGS = ['app.nameOrder', 'app.flightNumberStyle'] as const;
+export const BACKUP_SETTINGS = [
+  'app.nameOrder',
+  'app.flightNumberStyle',
+  'app.marketingStyle',
+] as const;
 
 const SOURCES: readonly SourceId[] = ['logten', 'foreflight'];
 

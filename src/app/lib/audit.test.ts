@@ -113,7 +113,11 @@ describe('labels and values', () => {
     expect(displayValue(rich, 'pilotFlying')).toBe('Yes');
     expect(displayValue(rich, 'people')).toBe('Example, Pat (PIC)');
     expect(
-      displayValue(rich, 'people', { nameOrder: 'given-first', flightNumberStyle: 'spaced' }),
+      displayValue(rich, 'people', {
+        nameOrder: 'given-first',
+        flightNumberStyle: 'spaced',
+        marketingStyle: 'inline',
+      }),
     ).toBe('Pat Example (PIC)');
     expect(displayValue(rich, 'custom.passengerCount')).toBe('50');
     expect(displayValue(rich, 'custom.dualGivenPPL')).toBe('1.50');

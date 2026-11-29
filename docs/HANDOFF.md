@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9b done (storing entries, backup version 2). Next: 9c, Settings.
+Last updated: milestone 9, step 9c done (Settings). Next: 9d, the airline entry form.
 
 ## State
 
@@ -303,10 +303,12 @@ is one pull request, merged when CI passes; contracts first, as before.
 with `saveEntry(store, entry, at, newPeople)`; a new tail should go through aircraft edits
 (`added`) so it survives a rebuild; new crew members are passed as `newPeople`.
 
-**9c. Settings** — **next**: employment timeline, airlines and partners, flight-number display, which
-optional fields each profile shows.
+**9c. Settings** — **done**; DESIGN §5 "step 9c". The pilot should check the starter airline
+list and partners there. For 9d: `useEmployment`, `useAirlines` (`src/app/hooks/useAirlines.ts`)
+and `useProfileDoc('profileSettings', completeProfileSettings)` give the form its defaults;
+`FlightNumberText` shows a flight number.
 
-**9d. The airline entry form** (the main work):
+**9d. The airline entry form** (the main work) — **next**:
 
 - UTC or local clock times with the other beside it, local date and +1 shown as typed.
 - Flight number as four digits plus a partner chosen per flight (remembered for the next leg).

@@ -12,7 +12,7 @@ export function AppShell() {
   const { state: books, retry: retryBooks } = useBooks();
   const list = books.status === 'ready' ? books.value : undefined;
   const { bookId, selectBook: rememberBook } = useSelectedBook(list);
-  const { prefs, setNameOrder, setFlightNumberStyle } = useDisplayPrefs();
+  const { prefs, setNameOrder, setFlightNumberStyle, setMarketingStyle } = useDisplayPrefs();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   // An open entry belongs to one book, so switching books closes it.
@@ -38,6 +38,7 @@ export function AppShell() {
     prefs,
     setNameOrder,
     setFlightNumberStyle,
+    setMarketingStyle,
     reportList,
     showReportList,
   };
