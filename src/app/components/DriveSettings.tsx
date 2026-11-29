@@ -221,16 +221,16 @@ export function DriveSettings({ onRestored }: { onRestored: (backup: Backup) => 
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => void sync.signInByLeaving()}
+                onClick={() => void sync.signInWithWindow()}
               >
                 Sign in with Google
               </button>
               <button
                 type="button"
                 className="btn btn-link"
-                onClick={() => void sync.signInWithWindow()}
+                onClick={() => void sync.signInByLeaving()}
               >
-                Use a Google window instead
+                Sign in by leaving this page instead
               </button>
             </>
           )}

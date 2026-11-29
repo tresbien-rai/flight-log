@@ -144,8 +144,10 @@ const clock = (ms: number) =>
   new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
 const SIGN_IN_ADVICE: Record<string, string> = {
-  'popup-blocked': 'The browser did not allow Google’s window. Use “Sign in with Google” instead.',
-  'popup-closed': 'The window closed before Google answered. Use “Sign in with Google” instead.',
+  'popup-blocked':
+    'The browser did not allow Google’s window. Try “Sign in by leaving this page instead”.',
+  'popup-closed':
+    'The window closed before Google answered. Try again, or “Sign in by leaving this page instead”.',
   denied:
     'Google refused. While the Google Cloud project is unpublished, only its listed test users can sign in.',
   state: 'Start the sign-in again from this page.',

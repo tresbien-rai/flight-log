@@ -244,8 +244,8 @@ A new table or profile document must be added to the backup (`BackupContents`, `
 `restoreBackup`, `replaceAll`) with a new version and migration, or it will not survive a restore.
 
 **Drive sync (built; DESIGN §3.3 "as built", second part).** Settings → Google Drive. Sign-in
-was proved on the pilot's iPad on 2026-11-29 (sign-in and a test write worked; which of the two
-sign-in methods was used is not recorded here). While signed in the app uploads the backup file
+was proved on the pilot's iPad on 2026-11-29 in a browser tab: Google's window ("Sign in with
+Google") signed in and a test write worked. Not yet tried from the home-screen icon. While signed in the app uploads the backup file
 as `Flight Log/logbook.json` after changes, every ten minutes and on return to the app, keeping
 dated copies in `Flight Log/backups/`, and stops to ask rather than overwrite a `logbook.json`
 it has not seen. Code: `src/core/backup/sync.ts` (pure plan), `src/storage/drive.ts` (Drive
@@ -254,11 +254,15 @@ calls, in-memory fake), `src/storage/driveSync.ts`, `src/app/sync/DriveSyncProvi
 
 Google Cloud setup (the pilot's own project, client ID in `VITE_GOOGLE_CLIENT_ID` on Railway,
 public): authorised JavaScript origins `https://flight-log.up.railway.app` and
-`http://localhost:5173`; authorised redirect URIs the same with a trailing slash. While the
-project is unpublished, only listed test users can sign in and grants lapse after 7 days;
-publish it before relying on it. To check an origin or redirect URI without a browser at that
-address, open Google's `/o/oauth2/v2/auth` URL with the `origin` (window) or `redirect_uri`
-(redirect) changed and read the page.
+`http://localhost:5173` (no path, no trailing slash; Google's form refuses them otherwise).
+These are all the window sign-in needs. The fallback redirect sign-in would also need
+**Authorised redirect URIs** (a separate list on the same client, where a path and trailing
+slash are allowed): `https://flight-log.up.railway.app/` and `http://localhost:5173/`. None is
+registered (checked 2026-11-29). The project is unpublished: only listed test users can sign in
+and grants lapse after 7 days. Publishing needs Google's Branding page completed; the pilot is
+doing that. To check an origin or redirect URI without a browser at that address, open Google's
+`/o/oauth2/v2/auth` URL with the `origin` (window) or `redirect_uri` (redirect) changed and read
+the page.
 
 Known gaps:
 

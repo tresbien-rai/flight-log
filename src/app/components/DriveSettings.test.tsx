@@ -88,7 +88,7 @@ describe('Google Drive in settings', () => {
     const user = userEvent.setup();
     const signInByLeaving = vi.fn();
     const { store } = mount(createMemoryStore(), { signInByLeaving });
-    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in by leaving this page instead' }));
     expect(signInByLeaving).toHaveBeenCalledOnce();
     expect(store.settings.get(SYNC_RECORD_SETTING)).toEqual([
       expect.objectContaining({ text: expect.stringMatching(/^Leaving for Google/) }),
@@ -99,7 +99,7 @@ describe('Google Drive in settings', () => {
     const user = userEvent.setup();
     const store = await withLogbook();
     const { drive } = mount(store);
-    await user.click(screen.getByRole('button', { name: 'Use a Google window instead' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
     expect(await screen.findByText(/^Synced at /)).toBeVisible();
     expect(remoteSources(drive)).toEqual(['logten.txt']);
     expect(screen.getByText(/Last synced from this device:/)).toBeVisible();
@@ -135,7 +135,7 @@ describe('Google Drive in settings', () => {
     const user = userEvent.setup();
     const drive = await driveWithSample();
     const { store, onRestored } = mount(createMemoryStore(), {}, drive);
-    await user.click(screen.getByRole('button', { name: 'Use a Google window instead' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
     const panel = await screen.findByRole('alertdialog', {
       name: 'Google Drive has a logbook. Put it on this device?',
     });
@@ -156,7 +156,7 @@ describe('Google Drive in settings', () => {
     const user = userEvent.setup();
     const drive = await driveWithSample();
     mount(await withLogbook(), {}, drive);
-    await user.click(screen.getByRole('button', { name: 'Use a Google window instead' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
     const panel = await screen.findByRole('alertdialog', {
       name: 'The logbook on Google Drive was changed elsewhere.',
     });
@@ -174,7 +174,7 @@ describe('Google Drive in settings', () => {
     const user = userEvent.setup();
     const drive = await driveWithSample();
     mount(await withLogbook(), {}, drive);
-    await user.click(screen.getByRole('button', { name: 'Use a Google window instead' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
     await user.click(await screen.findByRole('button', { name: 'Decide later' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(remoteSources(drive)).toEqual(['logten.txt', 'foreflight.csv']);
@@ -187,7 +187,7 @@ describe('Google Drive in settings', () => {
       throw new DriveError(401, 'Invalid credentials');
     };
     mount(await withLogbook(), {}, drive);
-    await user.click(screen.getByRole('button', { name: 'Use a Google window instead' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
     expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeVisible();
     expect(screen.getByText(/Not signed in/)).toBeVisible();
   });
@@ -199,7 +199,7 @@ describe('Google Drive in settings', () => {
       throw new DriveError(0, 'Google Drive could not be reached.');
     };
     mount(await withLogbook(), {}, drive);
-    await user.click(screen.getByRole('button', { name: 'Use a Google window instead' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No connection');
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeVisible();
   });
