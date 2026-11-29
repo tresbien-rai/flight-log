@@ -380,6 +380,8 @@ As built: an **Aircraft** screen (`src/app/routes/AircraftRoute.tsx`) for the bo
 
 **Editing** (`src/core/aircraft/edits.ts`): the pilot's corrections are kept in their own store, apart from the imported books, and applied to every book whenever it is read, so a re-import never loses them. A type edit stores only the fields the pilot changed. An airframe edit replaces its type history and registrations, and sets serial number, TAA and notes. A type history is entered as changes ("converted to CRJ-550 on 2025-03-10"), and the form says how many flights move. A registration naming a tail that the import made into an aircraft of its own folds that aircraft in, moving its flights. A type that does not exist yet is created from the type list, or blank. "Record a fleet conversion" takes a pasted list of tails and dates for one type. "Undo my changes" removes the pilot's edit for that type or aircraft.
 
+**Converted airframes when logging (milestone 9).** Some tails in the logbook have since been converted from CRJ-700 to CRJ-550; the pilot has not yet flown one as a 550. Conversions by date are already supported (milestone 6: an airframe's type history, and a pasted fleet list on the Aircraft screen); what is missing is the dates. When a new entry's type differs from the type its tail last had, the entry form offers to record the conversion from that date.
+
 ### 4.4 People, operators, airports
 
 - **Flight numbers** are stored in one form, designator then number with no space (`DL3939`, `SKW5123`, `9E5123`), and shown with or without a space as Settings says (default `DL 3939`). Search finds either form.
@@ -407,6 +409,17 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 
 - A **PF** tick. When ticked, the entry gets one takeoff and one landing, each by day or by night from the off and on times at the departure and arrival airports (night counted from an hour after sunset to an hour before sunrise, 14 CFR 61.57(b); `isNightForLandings` in `src/core/time/sun.ts`). Without off/on times, out/in are used; without any times the pilot picks. The counts stay editable for pattern work and touch-and-goes. PM (unticked) means none.
 - **Go-arounds**, which other apps leave to the remarks: in the takeoffs-and-landings part of the form, a tick per go-around or missed approach that opens a short text field for the reason. Each is stored as an event (kind: go-around or missed approach; reason), and the existing `goArounds` count follows from them. Imported counts have no reasons and stay counts.
+
+**Decided with the pilot for milestone 9 (2026-11-29):**
+
+- **All four profiles** are built: airline (Part 121), GA (Part 91), instruction given, and simulator. The pilot flies airline and occasionally GA and does not instruct, so airline comes first.
+- **Employment is the pilot's own data**, entered in Settings: employer, dates, seat and default operating rule (for the present job: SkyWest, `SKW`, captain, Part 121). Underneath sits a list of **airlines** (ICAO and IATA designators, name, and for a regional the partners it flies for), held as data so that a built-in list can ship later, when the app is shared, and the pilot can add or correct entries meanwhile.
+- **Flight numbers** follow from it from the start: an entry stores the operating number (`SKW5123`) and the marketing carrier (`DL`). The importer converts the marketing numbers in the existing logbook (`DL 5123`) by the employer on the flight's date and that employer's partners. Both displays are offered as a setting: `SKW(DL)5123` and the marketing code set small above the operating code.
+- **Logging is leg by leg** (ACARS gives one end-of-flight report per leg, gone once the next leg starts). **Next leg** starts a new entry from the last one (from = previous to, same tail, same crew); **Return trip** does the same with the airports reversed, for turns back to the hub.
+- **Crew:** pilots only by default. Flight attendants are a field that can be switched on; a schedule import may fill it in either way, and it is kept but not shown while switched off. Field visibility is a per-profile setting (the "configurable fields" of the profiles above).
+- **Imported flights can be edited and deleted.** A change to an imported flight is kept as the pilot's correction, apart from the imported data, and survives a rebuild.
+- **Switching over:** the pilot intends to make this the only logbook once it has proved reliable, and may log in LogTen or ForeFlight in parallel while testing. Until the switch, a flight typed here and the same flight arriving in a later export must be recognised as one flight, not two.
+- **iPad only** until the app is stable; phones later, which is when merging two devices becomes necessary.
 
 Profiles are data, not code, so a new kind of flying (Part 135, a second airline) is a new profile, not a new screen. Night time and the day/night split of landings are computed from times and airport positions whenever those are known, and can be overridden.
 
@@ -670,7 +683,8 @@ Milestones 1–3 need no UI and are well-specified, test-driven work, which suit
 
 ## 12. Open questions
 
-Answered: logbook date, time entry, report layout, converted variants, custom field labels, hosting, Drive layout, hobbs/tach. Still open:
+Answered: logbook date, time entry, report layout, converted variants, custom field labels, hosting, Drive layout, hobbs/tach, and the manual-entry questions of 2026-11-29 (§5). Still open:
 
-1. **Conversion dates** for CRJ-700 → CRJ-550 (and later CRJ-200 → CRJ-450) airframes. Not needed until the first such flight is logged.
-2. **Crew schedule source and format**, when that feature comes up.
+1. **Conversion dates** for the CRJ-700 → CRJ-550 tails in the logbook (and later CRJ-200 → CRJ-450). Wanted in milestone 9; the pilot supplies them on the Aircraft screen, or the entry form records one when a converted tail is first flown (§4.3).
+2. **Crew schedule.** SkyWest's SkedPlus page exports in several formats (calendar, CSV and others). Low priority while every leg is typed; look at a sample when schedule import comes up.
+3. **Digital signatures** (to research, not milestone 9). LogTen and ForeFlight hold instructors' and examiners' electronic signatures on some entries. Find out what the FAA requires of electronic logbook signatures (its guidance on electronic signatures and recordkeeping), whether either app can export a signature with enough to verify it, and how a signed entry would be locked against edits here. Until then the pilot's printed LogTen pages stand as the record of signed entries.

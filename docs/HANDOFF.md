@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 8 done (backup file, Drive sync). Next: milestone 9, manual entry; two-device merge after it.
+Last updated: milestone 9 planned with the pilot (manual entry). Next: slice 9a below.
 
 ## State
 
@@ -280,14 +280,61 @@ Known gaps:
   "newest wins".
 - The `drive.trialLog` setting from the sign-in trial is left on the device, unused.
 
-## Asked for, for manual entry (milestone 9)
+## Milestone 9: manual entry, the plan
 
-DESIGN §5 records three requests from the pilot: a PF tick that logs one takeoff and one
-landing by day or night from the off/on times (the sun calculation already exists);
-go-arounds or missed approaches as ticks with a short reason each; and an employment
-timeline whose present employer supplies defaults, including the carrier's own code and a
-choice of marketing partner so only the four digits of a flight number are typed. Flight
-numbers then store the ICAO operating number plus the marketing carrier, shown as
-`SKW(DL)5123` or ruby-style (DESIGN §5).
+Goal: the app can become the master logbook (DESIGN §5, decisions of 2026-11-29). Each slice
+is one pull request, merged when CI passes; contracts first, as before.
+
+**9a. Contracts in core** (no UI)
+
+- `Airline` (ICAO, IATA, name, regional partners) and the pilot's `Employment` periods
+  (airline, from, to, seat, default rule); a starter list of airlines as data, editable.
+- Flight numbers: operating number plus `marketingCarrier` on `Entry`; parsing what is typed
+  (`5123` with a chosen partner, `DL5123`, `SKW5123`); converting a marketing number by the
+  employment on a date; both display forms.
+- Profiles as data: which fields each of the four shows, pre-fills, derives and hides, and
+  which optional fields (flight attendants, hobbs and tach, custom fields) are switched on.
+- Go-around and missed-approach events with a reason; `goArounds` derived from them.
+- Derivations: total from block times; night time from times and positions (sun along the
+  great-circle track); PF → one day or night takeoff and landing (`isNightForLandings`);
+  local date and +1 markers.
+- `nextLeg(previous)` and `returnTrip(previous)` drafts; validation of a draft before saving.
+- Entry edits: a correction to an imported entry kept apart from it (like aircraft edits);
+  manual entries are `source.kind: 'manual'`; deletion is a tombstone.
+
+**9b. Storage and backup**
+
+- Writing, editing and deleting entries in My logbook; the correction layer.
+- "Build my logbook" replaces only imported entries and re-applies corrections; manual entries
+  are never touched.
+- Backup format version 2 (employment, airlines, profiles, entry corrections) with a
+  migration from version 1 and a saved sample; Drive sync carries it unchanged.
+- Prune dated copies on Drive (dailies for 60 days, then the first of each month), now that
+  changes will be daily.
+
+**9c. Settings:** employment timeline, airlines and partners, flight-number display, which
+optional fields each profile shows.
+
+**9d. The airline entry form** (the main work):
+
+- UTC or local clock times with the other beside it, local date and +1 shown as typed.
+- Flight number as four digits plus a partner chosen per flight (remembered for the next leg).
+- PF tick; approaches as quick picks (type, runway, airport defaulting to arrival); go-around
+  and missed-approach ticks with a reason; pilots as crew, pre-filled from the last leg.
+- **Next leg** and **Return trip**; the converted-tail prompt (DESIGN §4.3).
+- Works offline; findings shown before saving; saving syncs on its own.
+
+**9e. Edit and delete** any entry in My logbook, from entry detail.
+
+**9f. The other profiles:** simulator, GA (with optional hobbs and tach), instruction given.
+
+**9g. Importer:** convert marketing flight numbers in imports by employment; recognise a
+flight typed here that later arrives in an export (while logging in parallel), and link
+rather than duplicate.
+
+**Small additions alongside:** a sync indicator in the header.
+
+**Not in milestone 9:** digital signatures (DESIGN §12.3), SkedPlus schedule import (§12.2),
+phones and merging two devices.
 
 Open questions for the pilot are listed in DESIGN §12.
