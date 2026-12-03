@@ -110,6 +110,7 @@ export function EntryDetail({
   onClose,
   sheet,
   prefs,
+  onLogNext,
 }: {
   entry: Entry;
   index: LogbookIndex;
@@ -118,6 +119,8 @@ export function EntryDetail({
   /** True when shown as a full-screen sheet rather than a side pane. */
   sheet: boolean;
   prefs: DisplayPrefs;
+  /** Offered for My logbook: start the next leg, or the leg back, from this one. */
+  onLogNext?: (as: 'next' | 'return') => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const crewName = (personId: string) => {
@@ -185,6 +188,16 @@ export function EntryDetail({
             Close
           </button>
         )}
+        {onLogNext && entry.kind === 'flight' ? (
+          <span className="detail-bar-end actions">
+            <button type="button" className="btn" onClick={() => onLogNext('next')}>
+              Next leg
+            </button>
+            <button type="button" className="btn" onClick={() => onLogNext('return')}>
+              Return trip
+            </button>
+          </span>
+        ) : null}
       </div>
       <div className="detail-scroll" ref={scrollRef}>
         <div className="detail-inner">

@@ -73,6 +73,12 @@ export function AppShell() {
               Settings
             </Link>
           </nav>
+          <Link
+            to="/log/new"
+            className={`btn btn-primary app-new${pathname.startsWith('/log/') ? ' is-current' : ''}`}
+          >
+            New entry
+          </Link>
           {list && list.length > 0 && bookId ? (
             <BookSwitcher books={list} value={bookId} onChange={selectBook} />
           ) : null}

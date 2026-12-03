@@ -445,6 +445,16 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **Flight numbers:** besides the spacing, the partner's code is shown on one line (`SKW(DL) 5123`) or set small above the operating number (`FlightNumberText`, a ruby annotation that screen readers hear as the one-line form). The ledger and entry detail use it. Search finds a regional flight by its operating number, its partner's number (`DL5123`, `DL 5123`) or the digits alone. The choice (`app.marketingStyle`) travels in the backup with the other display settings.
 - **Entry form** (`EntryFormSettings`): per profile, a switch for each optional part of the form.
 
+**As built (milestone 9, step 9d): the airline entry form.**
+
+- **Where:** "New entry" in the header (`#/log/new`); "Next leg" and "Return trip" in the detail of any flight in My logbook and after each save (`#/log/new?after=<id>&as=next|return`).
+- **Sections:** flight (date, flight number with the partner it is sold as, tail with type, from and to with the airport's name), times, flying (seat, PF, the takeoff and landing worked out or typed), approaches and go-arounds, crew, time logged (worked-out values shown as placeholders, any of them typed over), remarks. Optional parts follow the entry-form switches (route, holds, flight attendants).
+- **Times** are typed as four digits in UTC or local (the choice is remembered); the other clock is shown under each with +1 or −1 against the logbook date, and the block time below. `resolveClock` in `src/core/entries/clockInput.ts` places the first time on the logbook date and each later one after the one before, so midnight needs no date.
+- **Checking:** the form is turned into a draft on every change (`evaluateForm` in `src/app/lib/entryForm.ts`) and `finishDraft` checks it; problems are listed above Save, which stays off until there are none. While the airport table loads the form says so and waits rather than calling airports unknown.
+- **Aircraft:** a tail the book does not know is added to the aircraft list (aircraft edits, `added`) once its type is chosen. Choosing another type for a known tail offers to record the conversion from the flight's date, which must be confirmed before saving (DESIGN §4.3).
+- **Crew:** names are matched to people already in the logbook by their words in any order; new names become new people.
+- **Keeping work:** the unsaved entry is kept in the store a moment after each change and comes back when the app is reopened, with "Start over".
+
 Profiles are data, not code, so a new kind of flying (Part 135, a second airline) is a new profile, not a new screen. Night time and the day/night split of landings are computed from times and airport positions whenever those are known, and can be overridden.
 
 ---

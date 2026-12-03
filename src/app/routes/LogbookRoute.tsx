@@ -289,6 +289,12 @@ function LogbookView({ logbook, bookId }: { logbook: Logbook; bookId: BookId }) 
               onClose={close}
               sheet={sheet}
               prefs={prefs}
+              onLogNext={
+                bookId === 'main'
+                  ? (as) =>
+                      void navigate(`/log/new?after=${encodeURIComponent(selected.id)}&as=${as}`)
+                  : undefined
+              }
             />
           ) : (
             <aside className="detail" aria-label="Entry detail">

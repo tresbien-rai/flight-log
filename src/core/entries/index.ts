@@ -12,3 +12,12 @@ export { draftFromEntry, finishDraft, newDraft, nextLeg, returnTrip } from './dr
 export type { DraftContext, DraftFields, DraftProblem, EntryDraft, FinishedDraft } from './drafts';
 export { applyEntryEdit, applyEntryEdits, completeEntryEdits, editBetween } from './edits';
 export type { EntryChanges, EntryEdit, EntryEdits } from './edits';
+export {
+  CLOCK_KEYS,
+  clockInputsOf,
+  clockText,
+  clockView,
+  parseClockText,
+  resolveClock,
+} from './clockInput';
+export type { ClockInputs, ClockKey, ClockMode, ClockView, ClockZones } from './clockInput';

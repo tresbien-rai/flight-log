@@ -2,6 +2,7 @@ import { HashRouter, Route, Routes } from 'react-router';
 import { AppShell } from './components/AppShell';
 import { AircraftRoute } from './routes/AircraftRoute';
 import { AuditRoute } from './routes/AuditRoute';
+import { EntryFormRoute } from './routes/EntryFormRoute';
 import { ImportRoute } from './routes/ImportRoute';
 import { LogbookRoute } from './routes/LogbookRoute';
 import { ReportRoute } from './routes/ReportRoute';
@@ -14,6 +15,7 @@ export function AppRoutes() {
     <Routes>
       <Route element={<AppShell />}>
         <Route path="import" element={<ImportRoute />} />
+        <Route path="log/new" element={<EntryFormRoute />} />
         <Route path="settings" element={<SettingsRoute />} />
         <Route path="report" element={<ReportRoute />} />
         {/* `/aircraft/<list>/<id>`: the id only selects a row. */}

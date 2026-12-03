@@ -17,6 +17,7 @@ import './styles/detail.css';
 import './styles/import.css';
 import './styles/audit.css';
 import './styles/report.css';
+import './styles/entry.css';
 
 // Before the router reads the address: Google may have just sent the pilot back with a token.
 takeRedirectResult();

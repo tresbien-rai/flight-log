@@ -1,0 +1,224 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeAirframe, makeEntry, makeLogbook, makeType } from '@core/validation/testing';
+import { readMainBook } from '@storage/index';
+import { createMemoryStore } from '../test/memoryStore';
+import { renderApp } from '../test/render';
+
+vi.mock('@storage/airportsLoader', async () => {
+  const airports = [
+    {
+      ident: 'KSLC',
+      iata: 'SLC',
+      name: 'Salt Lake City Intl',
+      lat: 40.79,
+      lon: -111.98,
+      tz: 'America/Denver',
+    },
+    {
+      ident: 'KLAX',
+      iata: 'LAX',
+      name: 'Los Angeles Intl',
+      lat: 33.94,
+      lon: -118.41,
+      tz: 'America/Los_Angeles',
+    },
+  ];
+  const lookup = (id: string) =>
+    airports.find((a) => a.ident === id.toUpperCase() || a.iata === id.toUpperCase());
+  return { loadAirports: async () => lookup };
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const JOB = { id: 'j', airline: 'SKW', from: '2021-07-15', seat: 'PIC', rule: '121' };
+
+async function storeWithFleet() {
+  const store = createMemoryStore();
+  await store.saveProfileDoc('employment', [JOB]);
+  await store.replaceBook(
+    'main',
+    makeLogbook({
+      aircraftTypes: [makeType({ id: 'CRJ-700' })],
+      airframes: [
+        makeAirframe({
+          id: 'af:N700SK',
+          registrations: [{ value: 'N700SK' }],
+          configurations: [{ value: 'CRJ-700' }],
+        }),
+      ],
+      people: [
+        { id: 'p:example pat', name: 'Pat Example', givenName: 'Pat', familyName: 'Example' },
+      ],
+      entries: [],
+    }),
+    { updatedAt: '2026-01-01T00:00:00Z', issues: [], notes: [] },
+  );
+  return store;
+}
+
+const section = (name: string) => screen.getByRole('region', { name });
+
+async function typeLeg(user: ReturnType<typeof userEvent.setup>) {
+  const flight = await screen.findByRole('region', { name: 'Flight' });
+  const date = within(flight).getByLabelText(/Date/);
+  await user.clear(date);
+  await user.type(date, '2026-06-30');
+  await user.type(within(flight).getByLabelText('Flight number'), '5123');
+  await user.selectOptions(within(flight).getByLabelText('Sold as'), 'DL');
+  await user.type(within(flight).getByLabelText('Tail'), 'n700sk');
+  await user.type(within(flight).getByLabelText('From'), 'slc');
+  await user.type(within(flight).getByLabelText('To'), 'lax');
+  const times = section('Times');
+  await user.type(within(times).getByLabelText('Out'), '0030');
+  await user.type(within(times).getByLabelText('Off'), '0042');
+  await user.type(within(times).getByLabelText('On'), '0208');
+  await user.type(within(times).getByLabelText('In'), '0215');
+  await user.click(within(section('Flying')).getByRole('checkbox', { name: 'I was pilot flying' }));
+}
+
+describe('the airline entry form', () => {
+  it('logs a leg and saves it to My logbook', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithFleet();
+    renderApp(store, '/log/new');
+    await typeLeg(user);
+
+    const flight = section('Flight');
+    expect(within(flight).getByText(/Logged as SKW\(DL\) 5123/)).toBeInTheDocument();
+    expect(within(flight).getByText('Salt Lake City Intl')).toBeInTheDocument();
+    expect(within(flight).getByLabelText('Type')).toHaveValue('CRJ-700');
+    expect(within(section('Times')).getByText('18:30 local')).toBeInTheDocument();
+    expect(within(section('Times')).getByText(/Block 1:45/)).toBeInTheDocument();
+    expect(within(section('Flying')).getByText(/Day takeoff and day landing/)).toBeInTheDocument();
+
+    await user.click(
+      within(section('Approaches and go-arounds')).getByRole('button', { name: '+ ILS' }),
+    );
+    await user.type(screen.getByLabelText('Approach 1 runway'), '24r');
+    await user.click(screen.getByRole('button', { name: '+ Go-around' }));
+    await user.type(screen.getByLabelText('Go-around 1 reason'), 'Traffic on the runway');
+    await user.click(within(section('Crew')).getByRole('button', { name: '+ Pilot' }));
+    await user.type(screen.getByLabelText('Crew member 1 name'), 'Pat Example');
+    await user.type(within(section('Time logged')).getByLabelText('Actual instrument'), '0.3');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved to My logbook')).toBeInTheDocument();
+
+    const book = await readMainBook(store);
+    expect(book?.entries).toHaveLength(1);
+    expect(book?.entries[0]).toMatchObject({
+      kind: 'flight',
+      date: '2026-06-30',
+      rule: '121',
+      operatorId: 'SKW',
+      flightNumber: 'SKW5123',
+      marketingCarrier: 'DL',
+      airframeId: 'af:N700SK',
+      from: 'KSLC',
+      to: 'KLAX',
+      seat: 'PIC',
+      pilotFlying: true,
+      out: '2026-07-01T00:30Z',
+      in: '2026-07-01T02:15Z',
+      durations: { total: 105, pic: 105, actualInstrument: 18 },
+      dayTakeoffs: 1,
+      landings: { dayFullStop: 1 },
+      approaches: [{ type: 'ILS', runway: '24R', airport: 'KLAX' }],
+      events: [{ kind: 'go-around', reason: 'Traffic on the runway' }],
+      goArounds: 1,
+      crew: [{ personId: 'p:example pat', role: 'SIC' }],
+      source: { kind: 'manual' },
+    });
+    expect(store.settings.get('entry.draft')).toBeNull();
+  });
+
+  it('starts the next leg and the return trip from the one just saved', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithFleet();
+    renderApp(store, '/log/new');
+    await typeLeg(user);
+    await user.click(within(section('Crew')).getByRole('button', { name: '+ Pilot' }));
+    await user.type(screen.getByLabelText('Crew member 1 name'), 'Pat Example');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(await screen.findByRole('button', { name: 'Return trip' }));
+
+    expect(await screen.findByRole('heading', { name: 'Return trip' })).toBeInTheDocument();
+    const flight = section('Flight');
+    expect(within(flight).getByLabelText('From')).toHaveValue('KLAX');
+    expect(within(flight).getByLabelText('To')).toHaveValue('KSLC');
+    expect(within(flight).getByLabelText('Tail')).toHaveValue('N700SK');
+    expect(within(flight).getByLabelText('Sold as')).toHaveValue('DL');
+    expect(within(flight).getByLabelText('Flight number')).toHaveValue('');
+    expect(screen.getByLabelText('Crew member 1 name')).toHaveValue('Pat Example');
+  });
+
+  it('holds the save until the problems are fixed, and lists them', async () => {
+    const user = userEvent.setup();
+    renderApp(await storeWithFleet(), '/log/new');
+    const save = await screen.findByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    const list = screen.getByRole('list', { name: 'Before saving' });
+    expect(within(list).getByText('The aircraft is missing.')).toBeInTheDocument();
+    expect(within(list).getByText('The departure airport is missing.')).toBeInTheDocument();
+    await user.type(within(section('Times')).getByLabelText('Out'), '2599');
+    expect(within(section('Times')).getByText(/four digits/)).toBeInTheDocument();
+  });
+
+  it('adds a new tail with its type, and records a converted one only when confirmed', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithFleet();
+    renderApp(store, '/log/new');
+    await typeLeg(user);
+    const flight = section('Flight');
+    await user.selectOptions(within(flight).getByLabelText('Type'), 'CRJ-550');
+    const confirm = within(flight).getByRole('checkbox', { name: /Record it as a CRJ-550/ });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.click(confirm);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved to My logbook')).toBeInTheDocument();
+    const edits = await store.loadAircraftEdits();
+    expect(edits.airframes['af:N700SK']?.configurations).toEqual([
+      { value: 'CRJ-700', to: '2026-06-29' },
+      { value: 'CRJ-550', from: '2026-06-30' },
+    ]);
+  });
+
+  it('brings back an unsaved entry after the app is closed', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithFleet();
+    const first = renderApp(store, '/log/new');
+    await user.type(await screen.findByLabelText('Flight number'), '5123');
+    await waitFor(() =>
+      expect(store.settings.get('entry.draft')).toMatchObject({ flightNumber: '5123' }),
+    );
+    first.unmount();
+    renderApp(store, '/log/new');
+    expect(await screen.findByText(/Your unsaved entry is back/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Flight number')).toHaveValue('5123');
+    await user.click(screen.getByRole('button', { name: 'Start over' }));
+    expect(screen.getByLabelText('Flight number')).toHaveValue('');
+  });
+
+  it('is offered from an entry in My logbook as Next leg', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithFleet();
+    await store.putInBook(
+      'main',
+      {
+        entries: [
+          makeEntry({ id: 'm1', rule: '121', from: 'KSLC', to: 'KLAX', airframeId: 'af:N700SK' }),
+        ],
+      },
+      '2026-01-01T00:00:00Z',
+    );
+    await store.setSetting('app.selectedBook', 'main');
+    renderApp(store, '/entry/m1');
+    await user.click(await screen.findByRole('button', { name: 'Next leg' }));
+    expect(await screen.findByRole('heading', { name: 'Next leg' })).toBeInTheDocument();
+    expect(screen.getByLabelText('From')).toHaveValue('KLAX');
+  });
+});

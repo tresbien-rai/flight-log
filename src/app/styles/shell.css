@@ -21,6 +21,7 @@
 .app-name {
   font: 600 var(--fs-l) / 1 var(--font-ledger);
   color: var(--ink);
+  white-space: nowrap;
 }
 
 .app-nav {
