@@ -1,0 +1,1022 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { CATALOG, type AircraftEdits } from '@core/aircraft';
+import { employmentOn, partnersOf } from '@core/airlines';
+import type { Airport } from '@core/airports';
+import {
+  CLOCK_KEYS,
+  clockView,
+  newDraft,
+  nextLeg,
+  returnTrip,
+  type ClockKey,
+  type ClockMode,
+  type DraftProblem,
+} from '@core/entries';
+import { formatName } from '@core/importers';
+import {
+  APPROACH_TYPES,
+  totalLandings,
+  type ApproachType,
+  type CrewRole,
+  type Entry,
+  type EntryEventKind,
+  type Seat,
+} from '@core/model';
+import { completeProfileSettings, isShown, PROFILES } from '@core/profiles';
+import { formatHM } from '@core/time';
+import { saveEntry } from '@storage/index';
+import { FlightNumberText } from '../components/FlightNumberText';
+import { useAirlines, useEmployment } from '../hooks/useAirlines';
+import { useAirports } from '../hooks/useAirports';
+import { useBook } from '../hooks/useBook';
+import { usePreference } from '../hooks/usePreference';
+import { useProfileDoc } from '../hooks/useProfileDoc';
+import {
+  evaluateForm,
+  formFromDraft,
+  TYPED_DURATIONS,
+  type FormContext,
+  type FormState,
+  type LandingCounts,
+  type TypedDuration,
+} from '../lib/entryForm';
+import { longDate, plural } from '../lib/format';
+import { useStore } from '../store/StoreProvider';
+import { useShell } from './shellContext';
+
+/** The unsaved entry, kept so an app the iPad closed comes back with it. */
+const DRAFT_SETTING = 'entry.draft';
+const isClockMode = (v: unknown): v is ClockMode => v === 'utc' || v === 'local';
+
+const CLOCK_LABELS: Record<ClockKey, string> = { out: 'Out', off: 'Off', on: 'On', in: 'In' };
+const APPROACH_LABELS: Partial<Record<ApproachType, string>> = {
+  'LOC-BC': 'LOC BC',
+  'RNAV-GPS': 'RNAV (GPS)',
+  'RNAV-RNP': 'RNAV (RNP)',
+  VISUAL: 'Visual',
+  OTHER: 'Other',
+};
+const approachLabel = (t: ApproachType) => APPROACH_LABELS[t] ?? t;
+const QUICK_APPROACHES: ApproachType[] = ['ILS', 'RNAV-GPS', 'VISUAL'];
+const DURATION_LABELS: Record<TypedDuration, string> = {
+  night: 'Night',
+  actualInstrument: 'Actual instrument',
+  simulatedInstrument: 'Simulated instrument',
+  pic: 'PIC',
+  sic: 'SIC',
+  crossCountry: 'Cross-country',
+};
+const CREW_ROLES: { value: CrewRole; label: string }[] = [
+  { value: 'PIC', label: 'Captain (PIC)' },
+  { value: 'SIC', label: 'First officer (SIC)' },
+  { value: 'observer', label: 'Observer / jumpseat' },
+  { value: 'examiner', label: 'Check airman' },
+  { value: 'instructor', label: 'Instructor' },
+  { value: 'other', label: 'Other' },
+];
+const EVENT_LABELS: Record<EntryEventKind, string> = {
+  'go-around': 'Go-around',
+  'missed-approach': 'Missed approach',
+};
+
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const newEntryId = (date: string) =>
+  `m-${date}-${
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID().slice(0, 8)
+      : Date.now().toString(36)
+  }`;
+const dayMark = (days: number | undefined) =>
+  days === undefined || days === 0 ? '' : days > 0 ? ` +${days}` : ` −${-days}`;
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="entry-section" aria-label={title}>
+      <h2 className="entry-section-title">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function FieldError({ problems, field }: { problems: readonly DraftProblem[]; field: string }) {
+  const found = problems.filter((p) => p.field === field);
+  if (found.length === 0) return null;
+  return (
+    <p className="typed-error" id={`${field}-error`}>
+      {found.map((p) => p.message).join(' ')}
+    </p>
+  );
+}
+
+function AirportName({
+  id,
+  airport,
+  ident,
+}: {
+  id: string;
+  airport: Airport | undefined;
+  ident: string;
+}) {
+  if (!ident.trim()) return null;
+  return (
+    <span id={id} className="muted entry-hint">
+      {airport ? (airport.name ?? airport.ident) : 'Not a known airport'}
+    </span>
+  );
+}
+
+type Phase =
+  | { name: 'editing' }
+  | { name: 'saving' }
+  | { name: 'saved'; entry: Entry }
+  | { name: 'failed'; message: string };
+
+/**
+ * A new airline leg, typed leg by leg as ACARS reports come in. See docs/DESIGN.md §5.
+ * `?after=<entry id>&as=next|return` starts it from an earlier leg; the form starts afresh
+ * whenever that changes.
+ */
+export function EntryFormRoute() {
+  const [params] = useSearchParams();
+  return <EntryForm key={params.toString()} />;
+}
+
+function EntryForm() {
+  const store = useStore();
+  const navigate = useNavigate();
+  const { prefs, selectBook } = useShell();
+  const [params] = useSearchParams();
+  const after = params.get('after') ?? undefined;
+  const as = params.get('as') === 'return' ? 'return' : 'next';
+
+  const book = useBook('main');
+  const airportsState = useAirports();
+  const { periods: employment, ready: employmentReady } = useEmployment();
+  const { directory: airlines } = useAirlines();
+  const { value: profileSettings } = useProfileDoc('profileSettings', completeProfileSettings);
+  const [clockMode, setClockMode] = usePreference(
+    'entry.clockMode.airline',
+    'utc' as ClockMode,
+    isClockMode,
+  );
+
+  const logbook = book.state.status === 'ready' ? book.state.value : undefined;
+  const airports = airportsState.status === 'ready' ? airportsState.airports : undefined;
+  const ctx: FormContext = useMemo(
+    () => ({ airports, logbook, employment, airlines }),
+    [airports, logbook, employment, airlines],
+  );
+  const loaded =
+    (book.state.status === 'ready' || book.state.status === 'missing') && employmentReady;
+
+  const [state, setState] = useState<FormState>();
+  const [restored, setRestored] = useState(false);
+  const [phase, setPhase] = useState<Phase>({ name: 'editing' });
+  const [confirmType, setConfirmType] = useState(false);
+  const [ids] = useState(() => ({ newId: newEntryId(todayIso()) }));
+  const started = useRef(false);
+
+  // Start once everything the form needs is loaded: a saved draft, an earlier leg, or blank.
+  useEffect(() => {
+    if (!loaded || started.current) return;
+    started.current = true;
+    const previous = after ? logbook?.entries.find((e) => e.id === after) : undefined;
+    void store.getSetting<unknown>(DRAFT_SETTING).then(
+      (saved) => {
+        if (!previous && saved && typeof saved === 'object' && 'profile' in saved) {
+          setState(saved as FormState);
+          setRestored(true);
+          return;
+        }
+        const date = previous?.date ?? todayIso();
+        const draft = previous
+          ? as === 'return'
+            ? returnTrip(previous)
+            : nextLeg(previous)
+          : newDraft('airline', date, employmentOn(employment, date));
+        setState(formFromDraft(draft, ctx, { clockMode }));
+      },
+      () => setState(formFromDraft(newDraft('airline', todayIso()), ctx, { clockMode })),
+    );
+  }, [loaded, after, as, logbook, employment, ctx, clockMode, store]);
+
+  // Keep the unsaved entry, a moment after each change.
+  useEffect(() => {
+    if (!state || phase.name === 'saved') return;
+    const timer = setTimeout(() => {
+      store.setSetting(DRAFT_SETTING, state).catch(() => undefined);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [state, phase.name, store]);
+
+  const update = useCallback((patch: Partial<FormState>) => {
+    setState((s) => (s ? { ...s, ...patch } : s));
+    setPhase((p) => (p.name === 'failed' ? { name: 'editing' } : p));
+  }, []);
+
+  const evaluation = useMemo(
+    () =>
+      state
+        ? evaluateForm(state, ctx, { now: new Date().toISOString(), newId: ids.newId })
+        : undefined,
+    [state, ctx, ids.newId],
+  );
+
+  if (!loaded || !state || !evaluation) {
+    return (
+      <div className="screen">
+        <div className="screen-inner">
+          <p className="muted">Loading…</p>
+        </div>
+      </div>
+    );
+  }
+
+  const profile = PROFILES[state.profile];
+  const shows = (field: Parameters<typeof isShown>[1]) => isShown(profile, field, profileSettings);
+  const problems = evaluation.problems;
+  const fromAirport = state.from ? airports?.(state.from) : undefined;
+  const toAirport = state.to ? airports?.(state.to) : undefined;
+  const job = employmentOn(employment, state.date);
+  const partners = job ? partnersOf(job, airlines) : [];
+  const finished = evaluation.finished.ok ? evaluation.finished : undefined;
+  const preview = finished?.entry;
+  const typeIds = [
+    ...new Set([...(logbook?.aircraftTypes.map((t) => t.id) ?? []), ...CATALOG.map((t) => t.id)]),
+  ].sort();
+  const tails = [
+    ...new Set(logbook?.airframes.flatMap((f) => f.registrations.map((r) => r.value)) ?? []),
+  ].sort();
+  const people = (logbook?.people ?? []).map((p) =>
+    p.familyName !== undefined
+      ? formatName({ given: p.givenName ?? '', family: p.familyName }, prefs.nameOrder)
+      : p.name,
+  );
+  const needsConfirm = evaluation.typeChange !== undefined && !confirmType;
+  // Until the airport table is in, airports would read as unknown: wait rather than mislead.
+  const waitingForAirports = airportsState.status === 'loading';
+  const shownProblems = waitingForAirports ? [] : problems;
+  const canSave =
+    phase.name !== 'saving' &&
+    !waitingForAirports &&
+    evaluation.finished.ok &&
+    problems.length === 0 &&
+    !needsConfirm;
+
+  const setTime = (key: ClockKey, text: string) =>
+    update({ times: { ...state.times, [key]: text } });
+  const setMode = (mode: ClockMode) => {
+    setClockMode(mode);
+    update({ clockMode: mode });
+  };
+  const setLandings = (patch: Partial<LandingCounts>) => {
+    const base: LandingCounts = state.landings ?? {
+      dayTakeoffs: preview?.dayTakeoffs ?? 0,
+      nightTakeoffs: preview?.nightTakeoffs ?? 0,
+      dayFullStop: preview?.landings.dayFullStop ?? 0,
+      nightFullStop: preview?.landings.nightFullStop ?? 0,
+      dayTouchAndGo: preview?.landings.dayTouchAndGo ?? 0,
+      nightTouchAndGo: preview?.landings.nightTouchAndGo ?? 0,
+    };
+    update({ landings: { ...base, ...patch } });
+  };
+
+  async function save() {
+    if (!evaluation?.finished.ok) return;
+    setPhase({ name: 'saving' });
+    const now = new Date().toISOString();
+    try {
+      if (evaluation.newAirframe || evaluation.typeChange) {
+        const edits: AircraftEdits = await store.loadAircraftEdits();
+        const next: AircraftEdits = {
+          ...edits,
+          added: { ...edits.added },
+          airframes: { ...edits.airframes },
+        };
+        if (evaluation.newAirframe) next.added[evaluation.newAirframe.id] = evaluation.newAirframe;
+        if (evaluation.typeChange) {
+          const id = evaluation.typeChange.airframeId;
+          next.airframes[id] = {
+            ...next.airframes[id],
+            configurations: evaluation.typeChange.configurations,
+          };
+        }
+        await store.saveAircraftEdits(next);
+      }
+      const entry = {
+        ...evaluation.finished.entry,
+        updatedAt: now,
+        createdAt: evaluation.finished.entry.createdAt,
+      };
+      await saveEntry(store, entry, now, evaluation.newPeople);
+      await store.setSetting(DRAFT_SETTING, null);
+      selectBook('main');
+      setPhase({ name: 'saved', entry });
+    } catch (error) {
+      setPhase({ name: 'failed', message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  if (phase.name === 'saved') {
+    const e = phase.entry;
+    return (
+      <div className="screen">
+        <div className="screen-inner">
+          <div className="outcome outcome--ok" role="status">
+            <p className="outcome-title">Saved to My logbook</p>
+            <p>
+              {longDate(e.date)} · {e.from}–{e.to}
+              {e.flightNumber ? (
+                <>
+                  {' · '}
+                  <FlightNumberText
+                    flightNumber={e.flightNumber}
+                    marketingCarrier={e.marketingCarrier}
+                    spacing={prefs.flightNumberStyle}
+                    marketingStyle={prefs.marketingStyle}
+                  />
+                </>
+              ) : null}{' '}
+              · {formatHM(e.durations.total)}
+            </p>
+            <div className="actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() =>
+                  void navigate(`/log/new?after=${encodeURIComponent(e.id)}&as=next`, {
+                    replace: true,
+                  })
+                }
+              >
+                Next leg
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  void navigate(`/log/new?after=${encodeURIComponent(e.id)}&as=return`, {
+                    replace: true,
+                  })
+                }
+              >
+                Return trip
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void navigate(`/entry/${encodeURIComponent(e.id)}`)}
+              >
+                Show in my logbook
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="screen">
+      <div className="screen-inner entry-form">
+        <h1 className="screen-title">
+          {after ? (as === 'return' ? 'Return trip' : 'Next leg') : 'New airline leg'}
+        </h1>
+        {restored ? (
+          <p className="muted">
+            Your unsaved entry is back.{' '}
+            <button
+              type="button"
+              className="btn btn-link"
+              onClick={() => {
+                setRestored(false);
+                setConfirmType(false);
+                setState(
+                  formFromDraft(
+                    newDraft('airline', todayIso(), employmentOn(employment, todayIso())),
+                    ctx,
+                    { clockMode },
+                  ),
+                );
+              }}
+            >
+              Start over
+            </button>
+          </p>
+        ) : null}
+        {employment.length === 0 ? (
+          <p className="muted">
+            Tip: add your job in Settings → Employment, and the flight number, rule and seat fill in
+            for you.
+          </p>
+        ) : null}
+
+        <Section title="Flight">
+          <div className="entry-grid">
+            <label className="field">
+              Date (local, at departure)
+              <input
+                className="input"
+                type="date"
+                value={state.date}
+                onChange={(e) => update({ date: e.target.value })}
+              />
+            </label>
+            <div className="entry-field">
+              <label className="field">
+                Flight number
+                <input
+                  className="input"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder={job ? '5123' : 'SKW5123'}
+                  value={state.flightNumber}
+                  aria-describedby="flightNumber-error"
+                  onChange={(e) => update({ flightNumber: e.target.value })}
+                />
+              </label>
+              <FieldError problems={shownProblems} field="flightNumber" />
+            </div>
+            {partners.length > 0 ? (
+              <label className="field">
+                Sold as
+                <select
+                  className="input"
+                  value={state.partner}
+                  onChange={(e) => update({ partner: e.target.value })}
+                >
+                  <option value="">{job?.airline ?? 'Own'} only</option>
+                  {partners.map((p) => (
+                    <option key={p} value={p}>
+                      {airlines.byIata(p)?.name ?? p} ({p})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </div>
+          {preview?.flightNumber ? (
+            <p className="muted entry-hint">
+              Logged as{' '}
+              <FlightNumberText
+                flightNumber={preview.flightNumber}
+                marketingCarrier={preview.marketingCarrier}
+                spacing={prefs.flightNumberStyle}
+                marketingStyle={prefs.marketingStyle}
+              />
+            </p>
+          ) : null}
+          <div className="entry-grid">
+            <label className="field">
+              Tail
+              <input
+                className="input"
+                list="entry-tails"
+                autoCapitalize="characters"
+                autoComplete="off"
+                value={state.tail}
+                onChange={(e) => {
+                  setConfirmType(false);
+                  update({ tail: e.target.value, typeId: '' });
+                }}
+              />
+              <datalist id="entry-tails">
+                {tails.map((t) => (
+                  <option key={t} value={t} />
+                ))}
+              </datalist>
+            </label>
+            <div className="entry-field">
+              <label className="field">
+                Type
+                <select
+                  aria-describedby="typeId-error"
+                  className="input"
+                  value={state.typeId || evaluation.currentType || ''}
+                  onChange={(e) => {
+                    setConfirmType(false);
+                    update({
+                      typeId: e.target.value === evaluation.currentType ? '' : e.target.value,
+                    });
+                  }}
+                >
+                  <option value="">Choose…</option>
+                  {typeIds.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <FieldError problems={shownProblems} field="typeId" />
+            </div>
+          </div>
+          {evaluation.newAirframe ? (
+            <p className="muted entry-hint">
+              {evaluation.newAirframe.registrations[0]?.value} is new; it is added to your aircraft
+              when you save.
+            </p>
+          ) : null}
+          {evaluation.typeChange ? (
+            <label className="check entry-confirm">
+              <input
+                type="checkbox"
+                checked={confirmType}
+                onChange={(e) => setConfirmType(e.target.checked)}
+              />
+              <span>
+                {state.tail.toUpperCase()} was a {evaluation.typeChange.before ?? 'different type'}.
+                Record it as a {evaluation.typeChange.after} from {longDate(state.date)} on.
+              </span>
+            </label>
+          ) : null}
+          <div className="entry-grid">
+            <div className="entry-field">
+              <label className="field">
+                From
+                <input
+                  aria-describedby="from-hint"
+                  className="input"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  value={state.from}
+                  onChange={(e) => update({ from: e.target.value })}
+                />
+              </label>
+              <AirportName id="from-hint" airport={fromAirport} ident={state.from} />
+            </div>
+            <div className="entry-field">
+              <label className="field">
+                To
+                <input
+                  aria-describedby="to-hint"
+                  className="input"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  value={state.to}
+                  onChange={(e) => update({ to: e.target.value })}
+                />
+              </label>
+              <AirportName id="to-hint" airport={toAirport} ident={state.to} />
+            </div>
+          </div>
+          {shows('route') ? (
+            <label className="field">
+              Route
+              <input
+                className="input"
+                value={state.route}
+                onChange={(e) => update({ route: e.target.value })}
+              />
+            </label>
+          ) : null}
+        </Section>
+
+        <Section title="Times">
+          <div className="segmented" role="radiogroup" aria-label="Times are typed in">
+            {(['utc', 'local'] as const).map((m) => (
+              <label key={m} className={`segment${state.clockMode === m ? ' is-on' : ''}`}>
+                <input
+                  type="radio"
+                  name="clock-mode"
+                  checked={state.clockMode === m}
+                  onChange={() => setMode(m)}
+                />
+                {m === 'utc' ? 'UTC' : 'Local'}
+              </label>
+            ))}
+          </div>
+          <div className="entry-times">
+            {CLOCK_KEYS.map((key) => {
+              const instant =
+                preview?.[key] ?? (evaluation.draft.fields[key] as string | undefined);
+              const tz =
+                key === 'out' || key === 'off' ? fromAirport?.tz : (toAirport ?? fromAirport)?.tz;
+              const view = instant ? clockView(instant, state.date, tz) : undefined;
+              const other =
+                view && state.clockMode === 'utc'
+                  ? view.local
+                    ? `${view.local} local${dayMark(view.localDay)}`
+                    : undefined
+                  : view
+                    ? `${view.utc}Z${dayMark(view.utcDay)}`
+                    : undefined;
+              return (
+                <div key={key} className="entry-field entry-time">
+                  <label className="field">
+                    {CLOCK_LABELS[key]}
+                    <input
+                      aria-describedby={`${key}-other ${key}-error`}
+                      className="input"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={5}
+                      placeholder={state.clockMode === 'utc' ? 'hhmm Z' : 'hhmm'}
+                      value={state.times[key] ?? ''}
+                      onChange={(e) => setTime(key, e.target.value)}
+                    />
+                  </label>
+                  <span id={`${key}-other`} className="muted entry-hint">
+                    {other ?? ' '}
+                  </span>
+                  <FieldError problems={shownProblems} field={key} />
+                </div>
+              );
+            })}
+          </div>
+          {preview ? (
+            <p className="entry-hint">
+              Block {formatHM(preview.durations.total)}
+              {preview.date !== state.date
+                ? ` · dated ${longDate(preview.date)} (local at departure)`
+                : ''}
+            </p>
+          ) : null}
+        </Section>
+
+        <Section title="Flying">
+          <div className="entry-grid">
+            <div className="segmented" role="radiogroup" aria-label="Seat">
+              {(['PIC', 'SIC'] as Seat[]).map((s) => (
+                <label key={s} className={`segment${state.seat === s ? ' is-on' : ''}`}>
+                  <input
+                    type="radio"
+                    name="seat"
+                    checked={state.seat === s}
+                    onChange={() => update({ seat: s })}
+                  />
+                  {s === 'PIC' ? 'Captain (PIC)' : 'First officer (SIC)'}
+                </label>
+              ))}
+            </div>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={state.pilotFlying}
+                onChange={(e) => update({ pilotFlying: e.target.checked, landings: null })}
+              />
+              <span>I was pilot flying</span>
+            </label>
+          </div>
+          {state.landings === null ? (
+            <p className="entry-hint">
+              {preview
+                ? totalLandings(preview.landings) + preview.dayTakeoffs + preview.nightTakeoffs ===
+                  0
+                  ? 'No takeoffs or landings (pilot monitoring).'
+                  : `${preview.nightTakeoffs ? 'Night' : 'Day'} takeoff and ${preview.landings.nightFullStop ? 'night' : 'day'} landing, worked out from the times.`
+                : state.pilotFlying
+                  ? 'The takeoff and landing are worked out from the times and airports.'
+                  : ''}{' '}
+              <button type="button" className="btn btn-link" onClick={() => setLandings({})}>
+                Change
+              </button>
+            </p>
+          ) : (
+            <div className="entry-counts">
+              {(
+                [
+                  ['dayTakeoffs', 'Day takeoffs'],
+                  ['nightTakeoffs', 'Night takeoffs'],
+                  ['dayFullStop', 'Day landings'],
+                  ['nightFullStop', 'Night landings'],
+                  ['dayTouchAndGo', 'Day touch-and-goes'],
+                  ['nightTouchAndGo', 'Night touch-and-goes'],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="field">
+                  {label}
+                  <input
+                    className="input"
+                    type="number"
+                    min={0}
+                    inputMode="numeric"
+                    value={state.landings?.[key] ?? 0}
+                    onChange={(e) =>
+                      setLandings({ [key]: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                  />
+                </label>
+              ))}
+              <button
+                type="button"
+                className="btn btn-link"
+                onClick={() => update({ landings: null })}
+              >
+                Work them out again
+              </button>
+            </div>
+          )}
+          <FieldError problems={shownProblems} field="takeoffsLandings" />
+        </Section>
+
+        <Section title="Approaches and go-arounds">
+          {state.approaches.map((a, i) => (
+            <div key={i} className="entry-row">
+              <select
+                className="input"
+                aria-label={`Approach ${i + 1} type`}
+                value={a.type}
+                onChange={(e) =>
+                  update({
+                    approaches: state.approaches.map((x, j) =>
+                      j === i ? { ...x, type: e.target.value as ApproachType } : x,
+                    ),
+                  })
+                }
+              >
+                {APPROACH_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {approachLabel(t)}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="input entry-short"
+                aria-label={`Approach ${i + 1} runway`}
+                placeholder="Rwy"
+                autoCapitalize="characters"
+                value={a.runway}
+                onChange={(e) =>
+                  update({
+                    approaches: state.approaches.map((x, j) =>
+                      j === i ? { ...x, runway: e.target.value } : x,
+                    ),
+                  })
+                }
+              />
+              <input
+                className="input entry-short"
+                aria-label={`Approach ${i + 1} airport`}
+                placeholder={(toAirport?.ident ?? state.to.toUpperCase()) || 'Airport'}
+                autoCapitalize="characters"
+                value={a.airport}
+                onChange={(e) =>
+                  update({
+                    approaches: state.approaches.map((x, j) =>
+                      j === i ? { ...x, airport: e.target.value } : x,
+                    ),
+                  })
+                }
+              />
+              <button
+                type="button"
+                className="btn btn-link"
+                aria-label={`Remove approach ${i + 1}`}
+                onClick={() => update({ approaches: state.approaches.filter((_, j) => j !== i) })}
+              >
+                Remove
+              </button>
+              <FieldError problems={shownProblems} field={`approach-${i}`} />
+            </div>
+          ))}
+          <div className="actions">
+            {QUICK_APPROACHES.map((t) => (
+              <button
+                key={t}
+                type="button"
+                className="btn"
+                onClick={() =>
+                  update({
+                    approaches: [...state.approaches, { type: t, runway: '', airport: '' }],
+                  })
+                }
+              >
+                + {approachLabel(t)}
+              </button>
+            ))}
+          </div>
+          {state.events.map((ev, i) => (
+            <div key={`ev-${i}`} className="entry-row">
+              <span className="entry-event">{EVENT_LABELS[ev.kind]}</span>
+              <input
+                className="input"
+                aria-label={`${EVENT_LABELS[ev.kind]} ${i + 1} reason`}
+                placeholder="Reason, e.g. unstable below 1000 ft"
+                value={ev.reason ?? ''}
+                onChange={(e) =>
+                  update({
+                    events: state.events.map((x, j) =>
+                      j === i ? { ...x, reason: e.target.value } : x,
+                    ),
+                  })
+                }
+              />
+              <button
+                type="button"
+                className="btn btn-link"
+                aria-label={`Remove ${EVENT_LABELS[ev.kind].toLowerCase()} ${i + 1}`}
+                onClick={() => update({ events: state.events.filter((_, j) => j !== i) })}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+          <div className="actions">
+            {(['go-around', 'missed-approach'] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className="btn"
+                onClick={() => update({ events: [...state.events, { kind }] })}
+              >
+                + {EVENT_LABELS[kind]}
+              </button>
+            ))}
+          </div>
+          {shows('holds') ? (
+            <div className="entry-field entry-short-field">
+              <label className="field">
+                Holds
+                <input
+                  className="input"
+                  inputMode="numeric"
+                  aria-describedby="holds-error"
+                  value={state.holds}
+                  onChange={(e) => update({ holds: e.target.value })}
+                />
+              </label>
+              <FieldError problems={shownProblems} field="holds" />
+            </div>
+          ) : null}
+        </Section>
+
+        <Section title="Crew">
+          <datalist id="entry-people">
+            {people.map((p) => (
+              <option key={p} value={p} />
+            ))}
+          </datalist>
+          {state.crew.map((c, i) => (
+            <div key={i} className="entry-row">
+              <input
+                className="input"
+                list="entry-people"
+                aria-label={`Crew member ${i + 1} name`}
+                placeholder="Name"
+                value={c.name}
+                onChange={(e) =>
+                  update({
+                    crew: state.crew.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)),
+                  })
+                }
+              />
+              <select
+                className="input"
+                aria-label={`Crew member ${i + 1} role`}
+                value={c.role}
+                onChange={(e) =>
+                  update({
+                    crew: state.crew.map((x, j) =>
+                      j === i ? { ...x, role: e.target.value as CrewRole } : x,
+                    ),
+                  })
+                }
+              >
+                {[
+                  ...CREW_ROLES,
+                  ...(shows('crewCabin') || c.role === 'cabin'
+                    ? [{ value: 'cabin' as CrewRole, label: 'Flight attendant' }]
+                    : []),
+                ].map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-link"
+                aria-label={`Remove crew member ${i + 1}`}
+                onClick={() => update({ crew: state.crew.filter((_, j) => j !== i) })}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+          <div className="actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                update({
+                  crew: [...state.crew, { name: '', role: state.seat === 'SIC' ? 'PIC' : 'SIC' }],
+                })
+              }
+            >
+              + Pilot
+            </button>
+            {shows('crewCabin') ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => update({ crew: [...state.crew, { name: '', role: 'cabin' }] })}
+              >
+                + Flight attendant
+              </button>
+            ) : null}
+          </div>
+        </Section>
+
+        <Section title="Time logged">
+          <p className="muted entry-hint">
+            Worked out from the times, seat and airports. Type over any of them to change it.
+          </p>
+          <div className="entry-counts">
+            <div className="field">
+              Total
+              <span className="entry-value">
+                {preview ? formatHM(preview.durations.total) : '–'}
+              </span>
+            </div>
+            {TYPED_DURATIONS.map((field) => (
+              <div key={field} className="entry-field">
+                <label className="field">
+                  {DURATION_LABELS[field]}
+                  <input
+                    aria-describedby={`${field}-error`}
+                    className="input"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder={preview ? formatHM(preview.durations[field]) : ''}
+                    value={state.durations[field] ?? ''}
+                    onChange={(e) =>
+                      update({ durations: { ...state.durations, [field]: e.target.value } })
+                    }
+                  />
+                </label>
+                <FieldError problems={shownProblems} field={field} />
+              </div>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Remarks">
+          <textarea
+            className="input textarea"
+            aria-label="Remarks"
+            value={state.remarks}
+            onChange={(e) => update({ remarks: e.target.value })}
+          />
+        </Section>
+
+        <div className="entry-save" aria-live="polite">
+          {waitingForAirports ? (
+            <p className="muted" role="status">
+              Loading airport data…
+            </p>
+          ) : null}
+          {airportsState.status === 'failed' ? (
+            <p className="typed-error">
+              The airport data could not be loaded, so local times, night time and the PF landing
+              cannot be worked out. Reload the app while online.
+            </p>
+          ) : null}
+          {shownProblems.length > 0 ? (
+            <ul className="entry-problems" aria-label="Before saving">
+              {shownProblems.map((p, i) => (
+                <li key={i}>{p.message}</li>
+              ))}
+            </ul>
+          ) : null}
+          {needsConfirm ? (
+            <p className="entry-problems">
+              Confirm the type change above, or choose the tail’s type.
+            </p>
+          ) : null}
+          {evaluation.notes.map((n, i) => (
+            <p key={i} className="muted">
+              {n.message}
+            </p>
+          ))}
+          {phase.name === 'failed' ? (
+            <p role="alert" className="typed-error">
+              Not saved: {phase.message}
+            </p>
+          ) : null}
+          <div className="actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!canSave}
+              onClick={() => void save()}
+            >
+              {phase.name === 'saving' ? 'Saving…' : 'Save'}
+            </button>
+            <span className="muted">
+              {shownProblems.length > 0
+                ? plural(shownProblems.length, 'thing', 'things') + ' to fix'
+                : preview
+                  ? `${formatHM(preview.durations.total)} block`
+                  : ''}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

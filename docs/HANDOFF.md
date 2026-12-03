@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9c done (Settings). Next: 9d, the airline entry form.
+Last updated: milestone 9, step 9d done (airline entry form). Next: 9e, edit and delete.
 
 ## State
 
@@ -308,16 +308,13 @@ list and partners there. For 9d: `useEmployment`, `useAirlines` (`src/app/hooks/
 and `useProfileDoc('profileSettings', completeProfileSettings)` give the form its defaults;
 `FlightNumberText` shows a flight number.
 
-**9d. The airline entry form** (the main work) — **next**:
+**9d. The airline entry form** — **done**; DESIGN §5 "step 9d". Not yet: scheduled times and
+custom fields on the form (their switches exist), the other three profiles (9f), editing
+(9e). For 9e: `draftFromEntry` + `formFromDraft` give the form for an existing entry, but
+`formFromDraft` leaves times and the flight number blank (it was written for new legs) and
+needs to fill them (`clockInputsOf`) when editing.
 
-- UTC or local clock times with the other beside it, local date and +1 shown as typed.
-- Flight number as four digits plus a partner chosen per flight (remembered for the next leg).
-- PF tick; approaches as quick picks (type, runway, airport defaulting to arrival); go-around
-  and missed-approach ticks with a reason; pilots as crew, pre-filled from the last leg.
-- **Next leg** and **Return trip**; the converted-tail prompt (DESIGN §4.3).
-- Works offline; findings shown before saving; saving syncs on its own.
-
-**9e. Edit and delete** any entry in My logbook, from entry detail.
+**9e. Edit and delete** — **next**: any entry in My logbook, from entry detail.
 
 **9f. The other profiles:** simulator, GA (with optional hobbs and tach), instruction given.
 
