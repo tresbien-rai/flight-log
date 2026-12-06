@@ -107,9 +107,6 @@ App:
 - In the phone-size entry sheet, Escape and the arrow keys do nothing.
 - Entries can be created (9d) but not yet edited or deleted from the screen (9e). The storage
   for corrections and deletions exists (9b).
-- The entry form checks a draft with `finishDraft` only (missing essentials, times out of
-  order). The validation rules do not run until the entry is saved, so DESIGN §6's "an error
-  blocks saving" is not yet true. Open question for the pilot (DESIGN §12).
 - Books imported before milestone 5 have no stored source file. The audit needs both files
   imported again once (`loadAudit` reports which are missing).
 - Column mappings for custom fields are hard-coded in `src/core/importers/presets.ts`
@@ -326,7 +323,14 @@ custom fields on the form (their switches exist), the other three profiles (9f),
 `formFromDraft` leaves times and the flight number blank (it was written for new legs) and
 needs to fill them (`clockInputsOf`) when editing.
 
-**9e. Edit and delete** — **next**: any entry in My logbook, from entry detail.
+The form runs the validation rules before saving (`validateEntry`; decided with the pilot
+2026-12-06): a rule error keeps Save off, warnings and notes are listed and do not.
+
+**9e. Edit and delete** — **next**: any entry in My logbook, from entry detail. `validateEntry`
+already replaces an entry with the same id, so an edit is checked against the rest of the book.
+To settle with the pilot: an imported entry that already breaks an error rule cannot be saved
+after an unrelated edit until that is fixed. DESIGN §6 allows an explicit override for imported
+entries, which is not built.
 
 **9f. The other profiles:** simulator, GA (with optional hobbs and tach), instruction given.
 

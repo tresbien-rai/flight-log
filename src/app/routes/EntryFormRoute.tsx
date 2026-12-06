@@ -30,6 +30,7 @@ import { FlightNumberText } from '../components/FlightNumberText';
 import { useAirlines, useEmployment } from '../hooks/useAirlines';
 import { useAirports } from '../hooks/useAirports';
 import { useBook } from '../hooks/useBook';
+import { bySeverity, ruleTitle, SEVERITY_SYMBOL, SEVERITY_WORD } from '../lib/findings';
 import { usePreference } from '../hooks/usePreference';
 import { useProfileDoc } from '../hooks/useProfileDoc';
 import {
@@ -993,6 +994,24 @@ function EntryForm() {
               {n.message}
             </p>
           ))}
+          {!waitingForAirports && evaluation.findings.length > 0 ? (
+            <ul className="finding-list entry-findings" aria-label="Worth a look">
+              {bySeverity(evaluation.findings).map((f, i) => (
+                <li key={`${f.ruleId}:${i}`} className={`finding finding--${f.severity}`}>
+                  <p className="finding-head">
+                    <span className="finding-sev">
+                      <span aria-hidden="true" className="finding-symbol">
+                        {SEVERITY_SYMBOL[f.severity]}
+                      </span>
+                      {SEVERITY_WORD[f.severity]}
+                    </span>
+                    <span className="finding-title">{ruleTitle(f.ruleId)}</span>
+                  </p>
+                  <p className="finding-message">{f.message}</p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {phase.name === 'failed' ? (
             <p role="alert" className="typed-error">
               Not saved: {phase.message}

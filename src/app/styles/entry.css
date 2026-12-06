@@ -139,6 +139,10 @@
   border-top: 1px solid var(--rule);
 }
 
+.entry-findings {
+  margin: 0 0 12px;
+}
+
 .entry-problems {
   margin: 0 0 8px;
   padding-left: 20px;

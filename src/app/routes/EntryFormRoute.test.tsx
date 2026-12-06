@@ -136,6 +136,51 @@ describe('the airline entry form', () => {
     expect(store.settings.get('entry.draft')).toBeNull();
   });
 
+  it('keeps Save off for an error the validation rules find, and lists warnings', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithFleet();
+    const book = await readMainBook(store);
+    const earlier = makeEntry({
+      id: 'old',
+      date: '2026-06-30',
+      rule: '121',
+      from: 'KSLC',
+      to: 'KLAX',
+      airframeId: 'af:N700SK',
+      out: '2026-07-01T00:00Z',
+      in: '2026-07-01T01:30Z',
+      durations: { total: 90, pic: 90 },
+    });
+    await store.replaceBook(
+      'main',
+      { ...book!, entries: [earlier] },
+      { updatedAt: '2026-01-01T00:00:00Z', issues: [], notes: [] },
+    );
+    renderApp(store, '/log/new');
+    await typeLeg(user);
+
+    const before = await screen.findByRole('list', { name: 'Before saving' });
+    expect(within(before).getByText(/Flights overlap by 60 minutes/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    // Moved clear of the earlier flight, the leg can be saved; a warning stays listed.
+    const times = section('Times');
+    for (const [label, text] of [
+      ['Out', '0230'],
+      ['Off', '0242'],
+      ['On', '0408'],
+      ['In', '0415'],
+    ] as const) {
+      const input = within(times).getByLabelText(label);
+      await user.clear(input);
+      await user.type(input, text);
+    }
+    await user.type(within(section('Time logged')).getByLabelText('SIC'), '1:45');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    const worth = screen.getByRole('list', { name: 'Worth a look' });
+    expect(within(worth).getByText('PIC and SIC not overlapping')).toBeInTheDocument();
+  });
+
   it('starts the next leg and the return trip from the one just saved', async () => {
     const user = userEvent.setup();
     const store = await storeWithFleet();

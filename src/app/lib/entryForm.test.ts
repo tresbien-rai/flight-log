@@ -244,6 +244,54 @@ describe('evaluateForm', () => {
   });
 });
 
+describe('evaluateForm with the validation rules', () => {
+  const ruleIds = (r: ReturnType<typeof evaluateForm>) => r.findings.map((f) => f.ruleId);
+
+  it('keeps Save off for an error the rules find against the rest of the book', () => {
+    const earlier = makeEntry({
+      id: 'old',
+      date: '2026-06-30',
+      rule: '121',
+      from: 'KSLC',
+      to: 'KLAX',
+      airframeId: 'af:N700SK',
+      out: '2026-07-01T00:00Z',
+      in: '2026-07-01T01:30Z',
+      durations: { total: 90, pic: 90 },
+    });
+    const withEarlier: FormContext = { ...ctx, logbook: { ...logbook, entries: [earlier] } };
+    const result = evaluateForm(form(), withEarlier, ids);
+    expect(result.finished.ok).toBe(true);
+    expect(result.problems.map((p) => p.field)).toEqual(['rule:overlapping-times']);
+    expect(result.problems[0]?.message).toMatch(/overlap/);
+    expect(result.findings.every((f) => f.severity !== 'error')).toBe(true);
+  });
+
+  it('lists warnings and notes without keeping Save off', () => {
+    const result = evaluateForm(form({ durations: { sic: '1:45' } }), ctx, ids);
+    expect(result.problems).toEqual([]);
+    expect(result.findings).toContainEqual(
+      expect.objectContaining({ ruleId: 'pic-sic-overlap', severity: 'warning' }),
+    );
+  });
+
+  it('checks a new tail and a type change as they will be saved', () => {
+    const added = evaluateForm(form({ tail: 'N550SK', typeId: 'CRJ-550' }), ctx, ids);
+    expect(added.problems).toEqual([]);
+    expect(ruleIds(added)).not.toContain('missing-aircraft');
+    const converted = evaluateForm(form({ typeId: 'CRJ-550' }), ctx, ids);
+    expect(converted.problems).toEqual([]);
+    expect(ruleIds(converted)).not.toContain('aircraft-not-in-service');
+  });
+
+  it('does not run the rules while the draft itself has problems', () => {
+    const result = evaluateForm(form({ holds: '1.5', durations: { sic: '1:45' } }), ctx, ids);
+    expect(result.problems.length).toBeGreaterThan(0);
+    expect(result.problems.some((p) => p.field.startsWith('rule:'))).toBe(false);
+    expect(result.findings).toEqual([]);
+  });
+});
+
 describe('helpers', () => {
   it('normalise runways', () => {
     expect(runwayOf('6')).toBe('06');

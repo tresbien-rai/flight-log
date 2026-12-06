@@ -450,7 +450,7 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **Where:** "New entry" in the header (`#/log/new`); "Next leg" and "Return trip" in the detail of any flight in My logbook and after each save (`#/log/new?after=<id>&as=next|return`).
 - **Sections:** flight (date, flight number with the partner it is sold as, tail with type, from and to with the airport's name), times, flying (seat, PF, the takeoff and landing worked out or typed), approaches and go-arounds, crew, time logged (worked-out values shown as placeholders, any of them typed over), remarks. Optional parts follow the entry-form switches (route, holds, flight attendants).
 - **Times** are typed as four digits in UTC or local (the choice is remembered); the other clock is shown under each with +1 or −1 against the logbook date, and the block time below. `resolveClock` in `src/core/entries/clockInput.ts` places the first time on the logbook date and each later one after the one before, so midnight needs no date.
-- **Checking:** the form is turned into a draft on every change (`evaluateForm` in `src/app/lib/entryForm.ts`) and `finishDraft` checks it; problems are listed above Save, which stays off until there are none. While the airport table loads the form says so and waits rather than calling airports unknown.
+- **Checking:** the form is turned into a draft on every change (`evaluateForm` in `src/app/lib/entryForm.ts`) and `finishDraft` checks it. Once the draft is complete, the validation rules (§6) run on the finished entry as it will stand in My logbook, with any new aircraft, type change and new crew in place (`validateEntry` in `src/core/validation/engine.ts`): entry rules on the entry, logbook rules across the book, keeping only findings that name the entry. Problems and rule errors are listed above Save, which stays off until there are none; warnings and notes are listed under "Worth a look" and do not stop saving. Unknown airports are reported once, by the draft check, not again by the rule. While the airport table loads the form says so and waits rather than calling airports unknown.
 - **Aircraft:** a tail the book does not know is added to the aircraft list (aircraft edits, `added`) once its type is chosen. Choosing another type for a known tail offers to record the conversion from the flight's date, which must be confirmed before saving (DESIGN §4.3).
 - **Crew:** names are matched to people already in the logbook by their words in any order; new names become new people.
 - **Keeping work:** the unsaved entry is kept in the store a moment after each change and comes back when the app is reopened, with "Start over".
@@ -473,7 +473,7 @@ interface Finding {
 }
 ```
 
-- **Error** — cannot be true. Blocks saving a new entry; on imported entries it is shown and must be fixed or explicitly overridden. (As built at step 9d, the entry form blocks saving only on `finishDraft`'s own checks; the rule set runs once the entry is saved. See §12.)
+- **Error** — cannot be true. Blocks saving a new entry; on imported entries it is shown and must be fixed or explicitly overridden. The entry form does this (decided with the pilot 2026-12-06; §5 "step 9d").
 - **Warning** — unlikely. Saved, but listed until fixed or acknowledged.
 - **Note** — incomplete or worth a look.
 
@@ -717,9 +717,8 @@ Milestones 1–3 need no UI and are well-specified, test-driven work, which suit
 
 ## 12. Open questions
 
-Answered: logbook date, time entry, report layout, converted variants, custom field labels, hosting, Drive layout, hobbs/tach, and the manual-entry questions of 2026-11-29 (§5). Still open:
+Answered: logbook date, time entry, report layout, converted variants, custom field labels, hosting, Drive layout, hobbs/tach, the manual-entry questions of 2026-11-29 (§5), and validation on the entry form (2026-12-06: the rules run before saving and an error blocks Save, as §6 says). Still open:
 
 1. **Conversion dates** for the CRJ-700 → CRJ-550 tails in the logbook (and later CRJ-200 → CRJ-450). Wanted in milestone 9; the pilot supplies them on the Aircraft screen, or the entry form records one when a converted tail is first flown (§4.3).
 2. **Crew schedule.** SkyWest's SkedPlus page exports in several formats (calendar, CSV and others). Low priority while every leg is typed; look at a sample when schedule import comes up.
 3. **Digital signatures** (to research, not milestone 9). LogTen and ForeFlight hold instructors' and examiners' electronic signatures on some entries. Find out what the FAA requires of electronic logbook signatures (its guidance on electronic signatures and recordkeeping), whether either app can export a signature with enough to verify it, and how a signed entry would be locked against edits here. Until then the pilot's printed LogTen pages stand as the record of signed entries.
-4. **Validation on the entry form.** §6 says an error blocks saving a new entry. The form built at step 9d blocks only on `finishDraft`'s checks (missing essentials, times out of order); the 36 validation rules run after saving, and their findings appear in the logbook. Either run the rules on the form (errors block Save, warnings shown before saving), or keep the present behaviour and change §6. To decide before 9e or 9f.

@@ -91,3 +91,27 @@ export function validate(
   });
   return keyed.map((k) => k.finding);
 }
+
+/**
+ * The findings about one entry as it would stand in the logbook: before saving a new entry, or
+ * an edited one (an entry with the same id is replaced). Entry rules look at this entry only;
+ * logbook rules run over the whole book with it in place, and only their findings that name it
+ * are kept, so problems elsewhere in the book do not stand in its way. Options, disabled rules,
+ * acknowledgements and the order of findings are as in `validate`. A deleted entry has none.
+ */
+export function validateEntry(
+  entry: Entry,
+  logbook: Logbook,
+  options: ValidateOptions = {},
+  rules: readonly Rule[] = ALL_RULES,
+): Finding[] {
+  if (entry.deletedAt !== undefined) return [];
+  const entries = [...logbook.entries.filter((e) => e.id !== entry.id), entry];
+  const entryRules = rules.filter((r) => r.scope === 'entry');
+  const bookRules = rules.filter((r) => r.scope === 'logbook');
+  const own = validate({ ...logbook, entries: [entry] }, options, entryRules);
+  const across = validate({ ...logbook, entries }, options, bookRules).filter((f) =>
+    f.entryIds.includes(entry.id),
+  );
+  return [...own, ...across];
+}
