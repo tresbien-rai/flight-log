@@ -3,7 +3,13 @@
  * tested on its own; the form screen only keeps a `FormState` and shows `evaluateForm`'s result.
  * See docs/DESIGN.md §5.
  */
-import { typeChangeOn, newAirframe, type TypeChange } from '@core/aircraft';
+import {
+  applyAircraftEdits,
+  newAirframe,
+  NO_EDITS,
+  typeChangeOn,
+  type TypeChange,
+} from '@core/aircraft';
 import {
   employmentOn,
   operatorOf,
@@ -30,6 +36,7 @@ import {
   type ApproachType,
   type CrewRole,
   type DurationField,
+  type Entry,
   type EntryEvent,
   type Logbook,
   type Person,
@@ -37,6 +44,7 @@ import {
 } from '@core/model';
 import type { ProfileId } from '@core/profiles';
 import { parseDuration } from '@core/time';
+import { validateEntry, type Finding } from '@core/validation';
 
 /** Durations the pilot may type over what is worked out. */
 export const TYPED_DURATIONS = [
@@ -114,9 +122,14 @@ export interface FormContext {
 export interface FormEvaluation {
   draft: EntryDraft;
   finished: FinishedDraft;
-  /** Problems with what was typed, as well as `finished`'s. */
+  /**
+   * Problems with what was typed, `finished`'s, and the errors the validation rules find in the
+   * finished entry (DESIGN §6): any of them keeps Save off.
+   */
   problems: DraftProblem[];
   notes: DraftProblem[];
+  /** The rules' warnings and notes on the finished entry: shown, but saving is allowed. */
+  findings: Finding[];
   airframe?: Airframe;
   /** A tail the book does not know yet, to add to the aircraft list on saving. */
   newAirframe?: Airframe;
@@ -320,11 +333,19 @@ export function evaluateForm(
   const draft: EntryDraft = { profile: state.profile, fields };
   const finished = finishDraft(draft, { airports: ctx.airports, now: ids.now, newId: ids.newId });
   const all = [...problems, ...(finished.ok ? [] : finished.problems)];
+  const findings =
+    finished.ok && all.length === 0
+      ? checkEntry(finished.entry, ctx, { newFrame, typeChange, newPeople })
+      : [];
+  for (const f of findings) {
+    if (f.severity === 'error') all.push({ field: `rule:${f.ruleId}`, message: f.message });
+  }
   const evaluation: FormEvaluation = {
     draft,
     finished,
     problems: all,
     notes: finished.notes,
+    findings: findings.filter((f) => f.severity !== 'error'),
     newPeople,
   };
   if (airframe) evaluation.airframe = airframe;
@@ -332,6 +353,43 @@ export function evaluateForm(
   if (typeChange) evaluation.typeChange = typeChange;
   if (currentType) evaluation.currentType = currentType;
   return evaluation;
+}
+
+/**
+ * `finishDraft` already reports an unknown airport as a note; the rule would say it twice.
+ * Other rules it covers (times in order, components within total) cannot fire once it passes.
+ */
+const COVERED_BY_DRAFT = ['unknown-airport'];
+
+/**
+ * The validation rules' findings on a finished entry, in My logbook as it will be once saved:
+ * with the new aircraft, the type change and the new people the form adds.
+ */
+function checkEntry(
+  entry: Entry,
+  ctx: FormContext,
+  adds: {
+    newFrame?: Airframe;
+    typeChange?: TypeChange & { airframeId: string };
+    newPeople: Person[];
+  },
+): Finding[] {
+  const base: Logbook = ctx.logbook ?? {
+    entries: [],
+    airframes: [],
+    aircraftTypes: [],
+    devices: [],
+    people: [],
+  };
+  const withAircraft = applyAircraftEdits(base, {
+    ...NO_EDITS,
+    added: adds.newFrame ? { [adds.newFrame.id]: adds.newFrame } : {},
+    airframes: adds.typeChange
+      ? { [adds.typeChange.airframeId]: { configurations: adds.typeChange.configurations } }
+      : {},
+  });
+  const book: Logbook = { ...withAircraft, people: [...withAircraft.people, ...adds.newPeople] };
+  return validateEntry(entry, book, { airports: ctx.airports, disabled: COVERED_BY_DRAFT });
 }
 
 /** A form for a draft: blank, from Next leg or Return trip, or (later) an entry being edited. */
