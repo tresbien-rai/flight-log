@@ -202,6 +202,14 @@ describe('finishDraft for an airline leg', () => {
     expect(!result.ok && result.problems[0]).toMatchObject({ field: 'total' });
   });
 
+  it('keeps a total the entry says was typed, as an imported entry being edited does', () => {
+    const result = finished(
+      finishDraft(slcLax({ totalSource: 'typed', durations: { total: 100 } }), ctx),
+    );
+    expect(result.entry.durations.total).toBe(100);
+    expect(result.entry.totalSource).toBe('typed');
+  });
+
   it('asks for day or night when PF has no times', () => {
     const result = finishDraft(
       slcLax({

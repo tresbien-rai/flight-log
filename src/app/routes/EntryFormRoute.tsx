@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { CATALOG, type AircraftEdits } from '@core/aircraft';
 import { employmentOn, partnersOf } from '@core/airlines';
 import type { Airport } from '@core/airports';
 import {
+  blockMinutes,
   CLOCK_KEYS,
   clockView,
   newDraft,
@@ -23,9 +24,9 @@ import {
   type EntryEventKind,
   type Seat,
 } from '@core/model';
-import { completeProfileSettings, isShown, PROFILES } from '@core/profiles';
+import { completeProfileSettings, isShown, PROFILES, profileFor } from '@core/profiles';
 import { formatHM } from '@core/time';
-import { saveEntry } from '@storage/index';
+import { saveEntry, type SaveOutcome } from '@storage/index';
 import { FlightNumberText } from '../components/FlightNumberText';
 import { useAirlines, useEmployment } from '../hooks/useAirlines';
 import { useAirports } from '../hooks/useAirports';
@@ -36,7 +37,9 @@ import { useProfileDoc } from '../hooks/useProfileDoc';
 import {
   evaluateForm,
   formFromDraft,
+  formFromEntry,
   TYPED_DURATIONS,
+  withBlockTotal,
   type FormContext,
   type FormState,
   type LandingCounts,
@@ -48,6 +51,8 @@ import { useShell } from './shellContext';
 
 /** The unsaved entry, kept so an app the iPad closed comes back with it. */
 const DRAFT_SETTING = 'entry.draft';
+/** Unsaved changes to an existing entry, apart from a new entry's draft: `{ id, state }`. */
+const EDIT_DRAFT_SETTING = 'entry.editDraft';
 const isClockMode = (v: unknown): v is ClockMode => v === 'utc' || v === 'local';
 
 const CLOCK_LABELS: Record<ClockKey, string> = { out: 'Out', off: 'Off', on: 'On', in: 'In' };
@@ -133,20 +138,21 @@ function AirportName({
 type Phase =
   | { name: 'editing' }
   | { name: 'saving' }
-  | { name: 'saved'; entry: Entry }
+  | { name: 'saved'; entry: Entry; outcome?: SaveOutcome }
   | { name: 'failed'; message: string };
 
 /**
- * A new airline leg, typed leg by leg as ACARS reports come in. See docs/DESIGN.md §5.
- * `?after=<entry id>&as=next|return` starts it from an earlier leg; the form starts afresh
- * whenever that changes.
+ * A new airline leg, typed leg by leg as ACARS reports come in, or (`/log/<id>/edit`) a change
+ * to an entry of My logbook. See docs/DESIGN.md §5. `?after=<entry id>&as=next|return` starts
+ * a new leg from an earlier one; the form starts afresh whenever that or the entry changes.
  */
 export function EntryFormRoute() {
   const [params] = useSearchParams();
-  return <EntryForm key={params.toString()} />;
+  const { id } = useParams();
+  return <EntryForm key={`${id ?? 'new'}?${params.toString()}`} editId={id} />;
 }
 
-function EntryForm() {
+function EntryForm({ editId }: { editId?: string }) {
   const store = useStore();
   const navigate = useNavigate();
   const { prefs, selectBook } = useShell();
@@ -171,8 +177,17 @@ function EntryForm() {
     () => ({ airports, logbook, employment, airlines }),
     [airports, logbook, employment, airlines],
   );
+  // An edit waits for the airport table too: what the form works out depends on it.
   const loaded =
-    (book.state.status === 'ready' || book.state.status === 'missing') && employmentReady;
+    (book.state.status === 'ready' || book.state.status === 'missing') &&
+    employmentReady &&
+    (editId === undefined || airportsState.status !== 'loading');
+  const editing = editId === undefined ? undefined : logbook?.entries.find((e) => e.id === editId);
+  const editable =
+    editing !== undefined &&
+    editing.deletedAt === undefined &&
+    editing.kind === 'flight' &&
+    profileFor(editing) === 'airline';
 
   const [state, setState] = useState<FormState>();
   const [restored, setRestored] = useState(false);
@@ -184,6 +199,25 @@ function EntryForm() {
   // Start once everything the form needs is loaded: a saved draft, an earlier leg, or blank.
   useEffect(() => {
     if (!loaded || started.current) return;
+    if (editId !== undefined) {
+      if (!editing || !editable) return;
+      started.current = true;
+      void store.getSetting<unknown>(EDIT_DRAFT_SETTING).then(
+        (saved) => {
+          const kept =
+            saved && typeof saved === 'object' && 'id' in saved && saved.id === editId
+              ? (saved as { id: string; state: FormState }).state
+              : undefined;
+          // Kept changes stand only while the entry is as it was when they were made.
+          if (kept?.editing && JSON.stringify(kept.editing.entry) === JSON.stringify(editing)) {
+            setState(kept);
+            setRestored(true);
+          } else setState(formFromEntry(editing, ctx, { clockMode }));
+        },
+        () => setState(formFromEntry(editing, ctx, { clockMode })),
+      );
+      return;
+    }
     started.current = true;
     const previous = after ? logbook?.entries.find((e) => e.id === after) : undefined;
     void store.getSetting<unknown>(DRAFT_SETTING).then(
@@ -203,16 +237,20 @@ function EntryForm() {
       },
       () => setState(formFromDraft(newDraft('airline', todayIso()), ctx, { clockMode })),
     );
-  }, [loaded, after, as, logbook, employment, ctx, clockMode, store]);
+  }, [loaded, after, as, logbook, employment, ctx, clockMode, store, editId, editing, editable]);
 
   // Keep the unsaved entry, a moment after each change.
   useEffect(() => {
     if (!state || phase.name === 'saved') return;
     const timer = setTimeout(() => {
-      store.setSetting(DRAFT_SETTING, state).catch(() => undefined);
+      const kept =
+        editId === undefined
+          ? store.setSetting(DRAFT_SETTING, state)
+          : store.setSetting(EDIT_DRAFT_SETTING, { id: editId, state });
+      kept.catch(() => undefined);
     }, 400);
     return () => clearTimeout(timer);
-  }, [state, phase.name, store]);
+  }, [state, phase.name, store, editId]);
 
   const update = useCallback((patch: Partial<FormState>) => {
     setState((s) => (s ? { ...s, ...patch } : s));
@@ -226,6 +264,33 @@ function EntryForm() {
         : undefined,
     [state, ctx, ids.newId],
   );
+
+  if (loaded && editId !== undefined && !editable) {
+    const why = !editing
+      ? 'That entry is not in My logbook.'
+      : editing.deletedAt !== undefined
+        ? 'That entry has been deleted.'
+        : 'Only airline legs can be edited so far. Simulator, GA and instruction entries get their own forms next.';
+    return (
+      <div className="screen">
+        <div className="screen-inner">
+          <h1 className="screen-title">Edit entry</h1>
+          <p>{why}</p>
+          <div className="actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                void navigate(editing ? `/entry/${encodeURIComponent(editing.id)}` : '/')
+              }
+            >
+              {editing ? 'Back to the entry' : 'Open My logbook'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!loaded || !state || !evaluation) {
     return (
@@ -266,7 +331,12 @@ function EntryForm() {
     !waitingForAirports &&
     evaluation.finished.ok &&
     problems.length === 0 &&
-    !needsConfirm;
+    !needsConfirm &&
+    !evaluation.unchanged;
+  // An edited entry's typed total that the block times disagree with, and the edit using them.
+  const blockFix = withBlockTotal(state);
+  const block = preview ? blockMinutes(preview) : undefined;
+  const typedTotal = blockFix && block !== undefined && preview?.durations.total !== block;
 
   const setTime = (key: ClockKey, text: string) =>
     update({ times: { ...state.times, [key]: text } });
@@ -313,13 +383,45 @@ function EntryForm() {
         updatedAt: now,
         createdAt: evaluation.finished.entry.createdAt,
       };
-      await saveEntry(store, entry, now, evaluation.newPeople);
-      await store.setSetting(DRAFT_SETTING, null);
+      const outcome = await saveEntry(store, entry, now, evaluation.newPeople);
+      await store.setSetting(editId === undefined ? DRAFT_SETTING : EDIT_DRAFT_SETTING, null);
       selectBook('main');
-      setPhase({ name: 'saved', entry });
+      setPhase({ name: 'saved', entry, outcome });
     } catch (error) {
       setPhase({ name: 'failed', message: error instanceof Error ? error.message : String(error) });
     }
+  }
+
+  if (phase.name === 'saved' && editId !== undefined) {
+    const e = phase.entry;
+    const said =
+      phase.outcome?.kind === 'corrected'
+        ? 'Your correction is kept apart from the imported entry, so rebuilding My logbook keeps it.'
+        : phase.outcome?.kind === 'reverted'
+          ? 'The entry is back as it was imported: your earlier correction is removed.'
+          : undefined;
+    return (
+      <div className="screen">
+        <div className="screen-inner">
+          <div className="outcome outcome--ok" role="status">
+            <p className="outcome-title">Changes saved</p>
+            <p>
+              {longDate(e.date)} · {e.from}–{e.to} · {formatHM(e.durations.total)}
+            </p>
+            {said ? <p>{said}</p> : null}
+            <div className="actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void navigate(`/entry/${encodeURIComponent(e.id)}`)}
+              >
+                Back to the entry
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (phase.name === 'saved') {
@@ -385,9 +487,39 @@ function EntryForm() {
     <div className="screen">
       <div className="screen-inner entry-form">
         <h1 className="screen-title">
-          {after ? (as === 'return' ? 'Return trip' : 'Next leg') : 'New airline leg'}
+          {editing
+            ? 'Edit entry'
+            : after
+              ? as === 'return'
+                ? 'Return trip'
+                : 'Next leg'
+              : 'New airline leg'}
         </h1>
-        {restored ? (
+        {editing ? (
+          <p className="muted">
+            {longDate(editing.date)}
+            {editing.source.kind === 'import'
+              ? ' · Imported: your changes are kept as a correction, apart from the import.'
+              : ''}
+          </p>
+        ) : null}
+        {restored && editing ? (
+          <p className="muted">
+            Your unsaved changes are back.{' '}
+            <button
+              type="button"
+              className="btn btn-link"
+              onClick={() => {
+                setRestored(false);
+                setConfirmType(false);
+                setState(formFromEntry(editing, ctx, { clockMode }));
+              }}
+            >
+              Discard them
+            </button>
+          </p>
+        ) : null}
+        {restored && !editing ? (
           <p className="muted">
             Your unsaved entry is back.{' '}
             <button
@@ -989,6 +1121,15 @@ function EntryForm() {
               Confirm the type change above, or choose the tail’s type.
             </p>
           ) : null}
+          {typedTotal && preview ? (
+            <p className="muted">
+              The total, {formatHM(preview.durations.total)}, was typed and differs from the block
+              time, {formatHM(block!)}.{' '}
+              <button type="button" className="btn btn-link" onClick={() => setState(blockFix)}>
+                Use the block time
+              </button>
+            </p>
+          ) : null}
           {evaluation.notes.map((n, i) => (
             <p key={i} className="muted">
               {n.message}
@@ -1024,8 +1165,24 @@ function EntryForm() {
               disabled={!canSave}
               onClick={() => void save()}
             >
-              {phase.name === 'saving' ? 'Saving…' : 'Save'}
+              {phase.name === 'saving'
+                ? 'Saving…'
+                : editing && evaluation.unchanged
+                  ? 'No changes'
+                  : 'Save'}
             </button>
+            {editing ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  void store.setSetting(EDIT_DRAFT_SETTING, null).catch(() => undefined);
+                  void navigate(`/entry/${encodeURIComponent(editing.id)}`);
+                }}
+              >
+                Cancel
+              </button>
+            ) : null}
             <span className="muted">
               {shownProblems.length > 0
                 ? plural(shownProblems.length, 'thing', 'things') + ' to fix'

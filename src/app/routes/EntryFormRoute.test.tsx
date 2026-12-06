@@ -267,3 +267,153 @@ describe('the airline entry form', () => {
     expect(screen.getByLabelText('From')).toHaveValue('KLAX');
   });
 });
+
+describe('editing an entry', () => {
+  /** A leg as the form would have saved it, put straight into My logbook. */
+  const typedLeg = makeEntry({
+    id: 'm-1',
+    date: '2026-06-30',
+    rule: '121',
+    operatorId: 'SKW',
+    flightNumber: 'SKW5123',
+    marketingCarrier: 'DL',
+    from: 'KSLC',
+    to: 'KLAX',
+    airframeId: 'af:N700SK',
+    out: '2026-07-01T00:30Z',
+    off: '2026-07-01T00:42Z',
+    on: '2026-07-01T02:08Z',
+    in: '2026-07-01T02:15Z',
+    totalSource: 'block',
+    seat: 'PIC',
+    pilotFlying: true,
+    durations: { total: 105, pic: 105, crossCountry: 105, crossCountry50: 105 },
+    remarks: 'Smooth',
+  });
+
+  async function storeWith(...entries: ReturnType<typeof makeEntry>[]) {
+    const store = await storeWithFleet();
+    const book = await readMainBook(store);
+    await store.replaceBook(
+      'main',
+      { ...book!, entries },
+      { updatedAt: '2026-01-01T00:00:00Z', issues: [], notes: [] },
+    );
+    return store;
+  }
+
+  it('saves nothing until something changes, then saves the change', async () => {
+    const user = userEvent.setup();
+    const store = await storeWith(typedLeg);
+    renderApp(store, '/log/m-1/edit');
+
+    expect(await screen.findByRole('heading', { name: 'Edit entry' })).toBeInTheDocument();
+    expect(within(section('Flight')).getByLabelText('Tail')).toHaveValue('N700SK');
+    expect(within(section('Times')).getByLabelText('Out')).toHaveValue('0030');
+    expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
+
+    const remarks = screen.getByRole('textbox', { name: 'Remarks' });
+    await user.clear(remarks);
+    await user.type(remarks, 'Gusty at LAX');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+
+    const saved = (await readMainBook(store))?.entries[0];
+    expect(saved).toMatchObject({ id: 'm-1', remarks: 'Gusty at LAX', flightNumber: 'SKW5123' });
+    expect(saved?.durations).toEqual(typedLeg.durations);
+    expect(store.settings.get('entry.editDraft')).toBeNull();
+  });
+
+  it('keeps a change to an imported entry as a correction of that field only', async () => {
+    const user = userEvent.setup();
+    const imported = {
+      ...typedLeg,
+      id: 'imp-1',
+      flightNumber: 'DL5123',
+      totalSource: 'typed' as const,
+      durations: { ...typedLeg.durations, night: 30 },
+      source: { kind: 'import' as const, batchId: 'logten' },
+    };
+    delete (imported as Partial<typeof imported>).marketingCarrier;
+    const store = await storeWith(imported);
+    renderApp(store, '/log/imp-1/edit');
+
+    expect(await screen.findByText(/kept as a correction/)).toBeInTheDocument();
+    const remarks = screen.getByRole('textbox', { name: 'Remarks' });
+    await user.clear(remarks);
+    await user.type(remarks, 'Gusty at LAX');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/kept apart from the imported entry/)).toBeInTheDocument();
+
+    const edits = await store.loadEntryEdits();
+    expect(Object.keys(edits)).toEqual(['imp-1']);
+    expect(edits['imp-1']?.changes).toEqual({ remarks: 'Gusty at LAX' });
+  });
+
+  it('offers the block time for a typed total that disagrees with it', async () => {
+    const user = userEvent.setup();
+    const wrong = {
+      ...typedLeg,
+      totalSource: 'typed' as const,
+      durations: { ...typedLeg.durations, total: 1308, pic: 1308 },
+    };
+    const store = await storeWith(wrong);
+    renderApp(store, '/log/m-1/edit');
+
+    expect(await screen.findByText(/The total, 21:48, was typed/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Use the block time' }));
+    expect(screen.getByText('The total changes from 21:48 to 1:45.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+    expect((await readMainBook(store))?.entries[0]?.durations).toMatchObject({
+      total: 105,
+      pic: 105,
+    });
+  });
+
+  it('is opened from the entry in My logbook, and comes back there on Cancel', async () => {
+    const user = userEvent.setup();
+    const store = await storeWith(typedLeg);
+    await store.setSetting('app.selectedBook', 'main');
+    renderApp(store, '/entry/m-1');
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(await screen.findByRole('heading', { name: 'Edit entry' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('complementary', { name: 'Entry detail' })).toBeInTheDocument();
+  });
+
+  it('deletes an entry after asking, and brings it back', async () => {
+    const user = userEvent.setup();
+    const store = await storeWith(typedLeg);
+    await store.setSetting('app.selectedBook', 'main');
+    renderApp(store, '/entry/m-1');
+    await user.click(await screen.findByRole('button', { name: 'Delete…' }));
+    await user.click(await screen.findByRole('button', { name: 'Keep it' }));
+    expect((await readMainBook(store))?.entries[0]?.deletedAt).toBeUndefined();
+
+    await user.click(screen.getByRole('button', { name: 'Delete…' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Deleted')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect((await readMainBook(store))?.entries[0]?.deletedAt).toBeDefined();
+
+    await user.click(screen.getByRole('button', { name: 'Bring it back' }));
+    await waitFor(() => expect(screen.queryByText('Deleted')).not.toBeInTheDocument());
+    expect((await readMainBook(store))?.entries[0]?.deletedAt).toBeUndefined();
+  });
+
+  it('offers no Edit for an entry no form can edit yet, and says why', async () => {
+    const store = await storeWith(makeEntry({ id: 'ga-1', rule: '91', airframeId: 'af:N700SK' }));
+    await store.setSetting('app.selectedBook', 'main');
+    renderApp(store, '/entry/ga-1');
+    expect(await screen.findByText(/Only airline legs can be edited so far/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete…' })).toBeInTheDocument();
+  });
+
+  it('says when an entry cannot be edited with this form yet', async () => {
+    const store = await storeWith(makeEntry({ id: 'ga-1', rule: '91', airframeId: 'af:N700SK' }));
+    renderApp(store, '/log/ga-1/edit');
+    expect(await screen.findByText(/Only airline legs can be edited so far/)).toBeInTheDocument();
+  });
+});

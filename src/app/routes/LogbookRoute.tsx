@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useLocation, useMatch, useNavigate } from 'react-router';
-import type { Logbook } from '@core/model';
+import type { Entry, Logbook } from '@core/model';
+import { profileFor } from '@core/profiles';
 import { filterEntries, sortEntries } from '@core/query';
-import type { BookId } from '@storage/index';
+import { deleteEntry, restoreEntry, type BookId } from '@storage/index';
 import { EntryDetail } from '../components/EntryDetail';
 import { FilterBar } from '../components/FilterBar';
 import { Ledger } from '../components/Ledger';
@@ -13,6 +14,7 @@ import { useMediaQuery, WIDE_QUERY } from '../hooks/useMediaQuery';
 import { BOOK_LABELS } from '../lib/books';
 import { isFiltered, toEntryFilter } from '../lib/filterState';
 import { buildLedgerItems, pageTotals } from '../lib/ledger';
+import { useStore } from '../store/StoreProvider';
 import { useShell } from './shellContext';
 
 function Message({
@@ -94,6 +96,7 @@ function BookScreen({ bookId }: { bookId: BookId }) {
 
 function LogbookView({ logbook, bookId }: { logbook: Logbook; bookId: BookId }) {
   const { prefs, reportList } = useShell();
+  const store = useStore();
   const aircraftNames = useMemo(
     () =>
       new Map([
@@ -216,6 +219,19 @@ function LogbookView({ logbook, bookId }: { logbook: Logbook; bookId: BookId }) 
   }, [selectedId, close]);
 
   const selected = selectedId === undefined ? undefined : entryById.get(selectedId);
+  const changesFor = (entry: Entry) => {
+    const editable = entry.kind === 'flight' && profileFor(entry) === 'airline';
+    return {
+      onEdit: editable
+        ? () => void navigate(`/log/${encodeURIComponent(entry.id)}/edit`)
+        : undefined,
+      cannotEdit: editable
+        ? undefined
+        : 'Only airline legs can be edited so far. Simulator, GA and instruction entries get their own forms next.',
+      onDelete: () => deleteEntry(store, entry.id, new Date().toISOString()),
+      onRestore: () => restoreEntry(store, entry.id, new Date().toISOString()),
+    };
+  };
   const filteredOn = isFiltered(filter);
   const sheet = !wide;
   const waitingForFindings = filter.withFindings && analysis.checking;
@@ -295,6 +311,7 @@ function LogbookView({ logbook, bookId }: { logbook: Logbook; bookId: BookId }) 
                       void navigate(`/log/new?after=${encodeURIComponent(selected.id)}&as=${as}`)
                   : undefined
               }
+              changes={bookId === 'main' ? changesFor(selected) : undefined}
             />
           ) : (
             <aside className="detail" aria-label="Entry detail">

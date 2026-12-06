@@ -3,8 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9d done (airline entry form); documents checked against the
-code on 2026-12-06. Next: 9e, edit and delete.
+Last updated: milestone 9, step 9e done (edit and delete). Next: 9f, the other profiles.
 
 ## State
 
@@ -19,7 +18,7 @@ code on 2026-12-06. Next: 9e, edit and delete.
 | 6 Aircraft management       | done                                |
 | 7 Experience report         | done                                |
 | 8 Drive sync + backups      | done (merge of two devices after 9) |
-| 9 Manual entry              | in progress: 9a–9d done, 9e next    |
+| 9 Manual entry              | in progress: 9a–9e done, 9f next    |
 | 10 Export to the apps       | not started (see DESIGN §11)        |
 
 - **Branch:** `main` exists and is what Railway deploys. Work happens on a branch and reaches
@@ -105,8 +104,10 @@ App:
 - No manual light/dark switch; it follows the device.
 - Going to Import and back loses the current filters.
 - In the phone-size entry sheet, Escape and the arrow keys do nothing.
-- Entries can be created (9d) but not yet edited or deleted from the screen (9e). The storage
-  for corrections and deletions exists (9b).
+- Only airline legs can be edited (9e); simulator, GA and instruction entries wait for their
+  forms (9f). Any entry of My logbook can be deleted.
+- No "Undo my corrections" for an imported entry: putting every field back by hand removes the
+  correction, but nothing does it in one step.
 - Books imported before milestone 5 have no stored source file. The audit needs both files
   imported again once (`loadAudit` reports which are missing).
 - Column mappings for custom fields are hard-coded in `src/core/importers/presets.ts`
@@ -127,7 +128,8 @@ Core:
 - Night time on imported entries is taken from the source as typed; there is no independent
   check on it beyond "not more than total". Typed entries have it worked out from times and
   position (`finishDraft`, 9a), but nothing yet compares an imported entry against that.
-- `totalSource` is always `typed` after import, even when clock times agree with the total.
+- `totalSource` is always `typed` after import, even when clock times agree with the total. An
+  edit keeps it (and the total) while the times are untouched.
 - The built-in type list (`src/core/aircraft/catalog.ts`) holds only the types this pilot has
   flown, the CRJ-450/550 conversions and two simulator types. Any other type keeps the
   source's code; the pilot can complete it on the Types screen. Simulators that ForeFlight
@@ -318,21 +320,22 @@ and `useProfileDoc('profileSettings', completeProfileSettings)` give the form it
 `FlightNumberText` shows a flight number.
 
 **9d. The airline entry form** — **done**; DESIGN §5 "step 9d". Not yet: scheduled times and
-custom fields on the form (their switches exist), the other three profiles (9f), editing
-(9e). For 9e: `draftFromEntry` + `formFromDraft` give the form for an existing entry, but
-`formFromDraft` leaves times and the flight number blank (it was written for new legs) and
-needs to fill them (`clockInputsOf`) when editing.
+custom fields on the form (their switches exist), the other three profiles (9f).
 
 The form runs the validation rules before saving (`validateEntry`; decided with the pilot
 2026-12-06): a rule error keeps Save off, warnings and notes are listed and do not.
 
-**9e. Edit and delete** — **next**: any entry in My logbook, from entry detail. `validateEntry`
-already replaces an entry with the same id, so an edit is checked against the rest of the book.
-Decided with the pilot (2026-12-06): an entry that breaks an error rule cannot be saved after
-any edit, even an unrelated one, until the error is fixed; the form shows the error, as it does
-for a new entry. There is no override (DESIGN §6).
+**9e. Edit and delete** — **done**; DESIGN §5 "step 9e". Decided with the pilot (2026-12-06): an
+entry that breaks an error rule cannot be saved after any edit, even an unrelated one, until the
+error is fixed; there is no override (DESIGN §6). For 9f: `formFromEntry` and the `KEPT` table in
+`src/app/lib/entryForm.ts` assume the airline form's fields. Each new form needs its own parts
+in `KEPT` and `FORM_KEYS` (a GA form adds a typed total, hobbs and tach), and its entries added
+to `entryForm.roundtrip.test.ts`, which today forces every fixture flight to Part 121. The
+detail's "cannot be edited yet" text (`LogbookRoute`, `EntryFormRoute`) goes once every profile
+has a form.
 
-**9f. The other profiles:** simulator, GA (with optional hobbs and tach), instruction given.
+**9f. The other profiles** — **next**: simulator, GA (with optional hobbs and tach), instruction
+given, each for new entries and for editing.
 
 **9g. Importer:** convert marketing flight numbers in imports by employment; recognise a
 flight typed here that later arrives in an export (while logging in parallel), and link
