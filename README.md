@@ -5,7 +5,8 @@ LogTen Pro and ForeFlight exports, validates entries, supports effective-dated a
 configurations, and produces experience reports. Data is stored locally on the device and
 synced to the user's own Google Drive. Built to install offline on iPad Safari.
 
-Status: early scaffold — see docs/DESIGN.md.
+Status: milestones 0–8 done and deployed; milestone 9 (manual entry) in progress. Start with
+`docs/HANDOFF.md` for the current state, then `docs/DESIGN.md` for the reasoning.
 
 ## Privacy rule
 
@@ -33,7 +34,8 @@ npm run typecheck     # tsc project references
 ```
 src/core/         pure domain logic (no React, DOM or browser APIs; runs in Node)
   model/ validation/ importers/ reconcile/ reports/ time/
-src/storage/      local DB and Google Drive sync
+  aircraft/ airlines/ airports/ backup/ entries/ profiles/ query/
+src/storage/      local DB, backup file and Google Drive sync
 src/app/          React UI
 scripts/          Node CLI scripts run against core
 fixtures/         synthetic sample data only
