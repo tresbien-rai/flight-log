@@ -20,9 +20,9 @@ It exists because the two apps in use today (LogTen Pro and ForeFlight) are both
 ### Not goals (for now)
 
 - Anything other than logging: no weather, charts, W&B, duty/rest legality calculation.
-- Multi-user accounts or a hosted service. The design should not prevent sharing later, but nothing is built for it.
+- Multi-user accounts or a hosted service. The design should not prevent sharing later, but nothing is built for it. The pilot now intends to let other pilots use the app one day (2026-12-06), so features they would need are recorded as later work (§5, "Later"), not built now.
 - Non-FAA regulatory regimes.
-- Endorsements, certificates and medical tracking (possible later; cheap to add once the core exists).
+- Endorsements, certificates and medical tracking, and currency tracking (possible later; cheap to add once the core exists; see §5, "Later").
 
 ### Decisions already made
 
@@ -295,7 +295,7 @@ Points worth calling out:
 - **Where clock times exist, `total` is derived from them** (in − out) and cannot silently disagree. This would have caught the one 21.8 h entry for a 2.3 h leg in ForeFlight.
 - **A simulator session is `kind: 'simulator'`**, with its length in `simulator`, `total` zero, no airports required, and a training device instead of an airframe. Simulated-instrument time and approaches are allowed on it.
 - **Approaches are structured:** type from a fixed list (ILS, LOC, RNAV (GPS), RNAV (RNP), VOR, NDB, visual, …), runway normalised to two digits + L/C/R, airport, and flags (circle-to-land, missed). The chart title can be kept as a note.
-- **Custom fields are first-class.** A definition has a name, a type (duration, count, toggle, text) and which profiles show it. The existing ones migrate as: `DG-PPL` / `DG-IRA` / `DG-CPL` (durations), passenger count (count), flag (toggle). The matching LogTen columns arrive unlabelled (`customTime1/2/3` and `customTime10`); the pilot has confirmed they are the same four fields, and matching column totals identifies fields 1, 2 and 3 as CPL, IRA and PPL. Cross-country over 50 NM becomes a built-in, because it can be checked against the distance between the airports.
+- **Custom fields.** The pilot's own columns in the two exports turn out to be things a logbook should know about, so they become built-in fields rather than custom ones (decided 2026-12-06, §5 "Fields"): passenger count and the flag are native fields in both apps; `DG-PPL` / `DG-IRA` / `DG-CPL` (dual given split by the level taught) become ticks for the level of instruction on an instruction flight; cross-country over 50 NM is already a built-in, because it can be checked against the distance between the airports. Until those are built, the importers keep them in `custom` (`src/core/importers/presets.ts`). The matching LogTen columns arrive unlabelled (`customTime1/2/3` and `customTime10`); the pilot has confirmed they are the same four fields, and matching column totals identifies fields 1, 2 and 3 as CPL, IRA and PPL. Fully custom fields (a name, a type of duration, count, toggle or text, and which profiles show it) remain for the pilot's own use, later.
 
 ### 4.2 Dates and times
 
@@ -395,13 +395,13 @@ As built: an **Aircraft** screen (`src/app/routes/AircraftRoute.tsx`) for the bo
 
 The entry form is not one form. A **profile** decides which fields are shown, which are pre-filled, and which validation rules apply.
 
-|             | Airline (Part 121)                                        | GA (Part 91)                     | Instruction given                 | Simulator                  |
-| ----------- | --------------------------------------------------------- | -------------------------------- | --------------------------------- | -------------------------- |
-| Rule        | 121                                                       | 91                               | 91                                | —                          |
-| Shown first | flight number, tail, from/to, out/off/on/in, PF/PM        | tail, from/to, total, landings   | tail, student, total, lesson type | device, length, approaches |
-| Pre-filled  | seat, operator, cross-country, crew from the previous leg | PIC = total, aircraft last flown | PIC = dual given = total          | —                          |
-| Derived     | total, night, landings day/night split                    | night if times given             | —                                 | —                          |
-| Hidden      | solo, dual                                                | flight number, pax               | flight number, pax                | airports, landings         |
+|             | Airline (Part 121)                                             | GA (Part 91)                     | Instruction given         | Simulator                  | Ground training                   |
+| ----------- | -------------------------------------------------------------- | -------------------------------- | ------------------------- | -------------------------- | --------------------------------- |
+| Rule        | 121                                                            | 91                               | 91                        | —                          | —                                 |
+| Shown first | flight number, tail, from/to, out/off/on/in, PF/PM, passengers | tail, from/to, total, landings   | tail, student, total      | device, length, approaches | date, length, instructor, remarks |
+| Pre-filled  | seat, operator, cross-country, crew from the previous leg      | PIC = total, aircraft last flown | PIC = dual given = total  | —                          | —                                 |
+| Derived     | total, night, landings day/night split                         | night if times given             | —                         | —                          | —                                 |
+| Hidden      | solo, dual                                                     | flight number                    | flight number, passengers | airports, landings         | everything else                   |
 
 **Employment and flight numbers** (asked for by the pilot, to build with manual entry, milestone 9): a career timeline of employers (operators) with dates, one of them "present". A new entry takes its defaults from the employer on its date: operating rule, seat, crew pattern, and flight-number handling. For a regional carrier that flies under its own code and its partners' codes, the employer holds its own code (SkyWest: `SKW`) and a list of partners (AA, DL, UA, AS); the pilot chooses the partner for a flight or a whole rotation and types only the four digits. Decided (pilot): an entry stores the **operating** flight number with the ICAO designator, as filed on the flight plan (`SKW5123`), plus, for a regional operation, the **marketing** carrier's IATA designator (`DL`). The number itself is shared. Display shows both, either as `SKW(DL)5123` or with the marketing code set small above the operating code (ruby-style); which of the two is a display setting to settle when it is built. A mainline employer has no marketing partner, so a United flight is simply `UAL1234`. The existing logbook holds marketing numbers (`DL 5123`); mapping them onto operating numbers on import (from the employer on that date) is part of this work.
 
@@ -412,7 +412,7 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 
 **Decided with the pilot for milestone 9 (2026-11-29):**
 
-- **All four profiles** are built: airline (Part 121), GA (Part 91), instruction given, and simulator. The pilot flies airline and occasionally GA and does not instruct, so airline comes first.
+- **All four profiles** are built: airline (Part 121), GA (Part 91), instruction given, and simulator (a fifth, ground training, was added on 2026-12-06; see below). The pilot flies airline and occasionally GA and does not instruct, so airline comes first.
 - **Employment is the pilot's own data**, entered in Settings: employer, dates, seat and default operating rule (for the present job: SkyWest, `SKW`, captain, Part 121). Underneath sits a list of **airlines** (ICAO and IATA designators, name, and for a regional the partners it flies for), held as data so that a built-in list can ship later, when the app is shared, and the pilot can add or correct entries meanwhile.
 - **Flight numbers** follow from it from the start: an entry stores the operating number (`SKW5123`) and the marketing carrier (`DL`). The importer converts the marketing numbers in the existing logbook (`DL 5123`) by the employer on the flight's date and that employer's partners. Both displays are offered as a setting: `SKW(DL)5123` and the marketing code set small above the operating code.
 - **Logging is leg by leg** (ACARS gives one end-of-flight report per leg, gone once the next leg starts). **Next leg** starts a new entry from the last one (from = previous to, same tail, same crew); **Return trip** does the same with the airports reversed, for turns back to the hub.
@@ -463,6 +463,31 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **The total:** a total worked out from block times is worked out again. An imported total is typed (and may be rounded to a tenth), so it stands while the times do; changed times give a new total from them, and the form says "The total changes from … to …". Where a typed total disagrees with the block times, the form says so and offers **Use the block time** (the 21.8 h-for-a-2.3 h-leg case). `finishDraft` accepts a typed total when the entry says its total was typed.
 - **Checking:** as for a new entry (§6): errors keep Save off, warnings are listed. `validateEntry` replaces the entry with its edit, so it is not compared with itself.
 - **Saving:** `saveEntry`. A typed entry is rewritten; an imported one gets a correction holding only the changed fields, kept apart from the import so "Build my logbook" keeps it, and an edit that puts every field back removes the correction. The screen says which happened. Unsaved changes are kept apart from a new entry's draft (`entry.editDraft`), and come back only while the entry is as it was when they were made.
+
+**Decided with the pilot for step 9f (2026-12-06).**
+
+- **Five profiles.** Ground training gets its own profile and form (`kind: 'ground'`): date, length (`groundTraining`), instructor, and remarks. It is simple enough to be the smallest form. `profileFor` gives a ground session this profile; today it falls through to GA.
+- **Choosing the profile.** A switch at the top of the entry form, starting from the employer on the entry's date (airline when the job is an airline's, GA otherwise). **Next leg** and **Return trip** keep the previous entry's profile. Editing opens on the entry's profile (`profileFor`); the switch then moves only between the three flight profiles (airline, GA, instruction), which share `kind: 'flight'`, since turning a flight into a simulator or ground session is a different entry. Later, **New entry** itself offers the choice of profile, and the switch stays for changing one's mind.
+- **No lesson type.** The instruction profile drops it; what was taught goes in the remarks.
+- **A new training device is added from the form**, the same way as a new tail: a device the book does not know is added to the Aircraft screen's simulators (with its level and the type it represents) through the aircraft edits, so it survives a rebuild.
+- **One slice each.** The forms are built one at a time, each its own pull request: simulator, then ground training, then GA (with hobbs and tach), then instruction given.
+
+**Fields (decided with the pilot, 2026-12-06).** The pilot's custom columns were stand-ins for fields the old apps lacked or had natively:
+
+- **Passenger count** is a built-in field (both apps have it natively; the exports carry it as `flight_paxCount` and `Passenger Count`). It is on the airline form by default, and switchable on GA.
+- **Flag** is a built-in toggle for flights of note, with a logbook filter so they can be found quickly (ForeFlight's native `Flag`).
+- **Level of instruction.** On an instruction flight, ticks for **Private**, **Instrument** and **Commercial** say what the dual given was towards; single- or multi-engine, land or sea comes from the aircraft's type. These replace the custom `DG-PPL` / `DG-IRA` / `DG-CPL` durations: on import a level is ticked where its column has time, and a value that is not the whole dual given is reported rather than guessed. Built with the instruction form.
+- **Event marks** (long term): flight review, instrument proficiency check, checkride, and similar, as toggles on an entry, first for filtering and searching (LogTen has these; ForeFlight a few), and later to work out currency from them.
+- **Fully custom fields** (later): the pilot defines a name and a type (duration, count, toggle, text) and which profiles show it, for personal tracking.
+
+Passenger count, the flag and event marks are a slice of their own after the four forms (`docs/HANDOFF.md`, step 9h); the importers then move the values out of `custom`.
+
+**Later, for when the app is used by others** (recorded 2026-12-06, not scheduled):
+
+- **Training progressions.** Ground and flight training sessions tied to a progression towards a certificate or rating, as part of a larger **Career** section (which today holds employment).
+- **Currency tracking** from event marks, landings and approaches (flight review, IPC, 90-day passenger currency, instrument currency).
+- **Fully custom fields**, as above.
+- **A choice of profile on New entry**, as above.
 
 Profiles are data, not code, so a new kind of flying (Part 135, a second airline) is a new profile, not a new screen. Night time and the day/night split of landings are computed from times and airport positions whenever those are known, and can be overridden.
 
@@ -697,20 +722,20 @@ interface DraftEntry {
 
 Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9e built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
 
-| #     | Milestone                                                     | What exists at the end                                                                            |
-| ----- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 0     | Scaffold                                                      | Repo, tooling, CI, this document                                                                  |
-| 1     | Core model + importers                                        | Both exports parse into the common shape; command-line profile of each file; synthetic fixtures   |
-| 2     | Matching + diff                                               | Command-line audit report of the two real exports: pairs, orphans, classified differences, totals |
-| 3     | Validation engine                                             | Rule set runs over imported data from the command line                                            |
-| 4     | App shell + local storage                                     | Installable PWA; import files; browse entries; filter by rule, type, date                         |
-| 5     | Audit UI                                                      | Resolve differences, save decisions, re-import replays them. **First point of real usefulness.**  |
-| 6     | Aircraft management                                           | Type and aircraft lists with totals, registrations, configurations, bulk conversion entry         |
-| 7     | Experience report                                             | On screen, PDF, CSV                                                                               |
-| 8     | Drive sync + backups                                          | Data survives a lost iPad                                                                         |
-| 9     | Manual entry with profiles                                    | The app can become the master logbook                                                             |
-| 10    | Export to ForeFlight / LogTen                                 | Old apps can be fed or retired                                                                    |
-| later | Schedule import, voice entry, printable logbook, endorsements |                                                                                                   |
+| #     | Milestone                                                                                                    | What exists at the end                                                                            |
+| ----- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| 0     | Scaffold                                                                                                     | Repo, tooling, CI, this document                                                                  |
+| 1     | Core model + importers                                                                                       | Both exports parse into the common shape; command-line profile of each file; synthetic fixtures   |
+| 2     | Matching + diff                                                                                              | Command-line audit report of the two real exports: pairs, orphans, classified differences, totals |
+| 3     | Validation engine                                                                                            | Rule set runs over imported data from the command line                                            |
+| 4     | App shell + local storage                                                                                    | Installable PWA; import files; browse entries; filter by rule, type, date                         |
+| 5     | Audit UI                                                                                                     | Resolve differences, save decisions, re-import replays them. **First point of real usefulness.**  |
+| 6     | Aircraft management                                                                                          | Type and aircraft lists with totals, registrations, configurations, bulk conversion entry         |
+| 7     | Experience report                                                                                            | On screen, PDF, CSV                                                                               |
+| 8     | Drive sync + backups                                                                                         | Data survives a lost iPad                                                                         |
+| 9     | Manual entry with profiles                                                                                   | The app can become the master logbook                                                             |
+| 10    | Export to ForeFlight / LogTen                                                                                | Old apps can be fed or retired                                                                    |
+| later | Schedule import, voice entry, printable logbook, endorsements, currency, training progressions (§5, "Later") |                                                                                                   |
 
 Milestones 1–3 need no UI and are well-specified, test-driven work, which suits delegation to cheaper models with review. Milestones 5 and 9 carry the design risk and need the most attention.
 
@@ -726,7 +751,7 @@ Milestones 1–3 need no UI and are well-specified, test-driven work, which suit
 
 ## 12. Open questions
 
-Answered: logbook date, time entry, report layout, converted variants, custom field labels, hosting, Drive layout, hobbs/tach, the manual-entry questions of 2026-11-29 (§5), and validation on the entry form (2026-12-06: the rules run before saving and an error blocks Save, as §6 says). Still open:
+Answered: logbook date, time entry, report layout, converted variants, custom field labels, hosting, Drive layout, hobbs/tach, the manual-entry questions of 2026-11-29 (§5), validation on the entry form (2026-12-06: the rules run before saving and an error blocks Save, as §6 says), and the step 9f questions (2026-12-06: choosing the profile, ground training, lesson type, new training devices, the custom fields, one slice per form; §5). Still open:
 
 1. **Conversion dates** for the CRJ-700 → CRJ-550 tails in the logbook (and later CRJ-200 → CRJ-450). Wanted in milestone 9; the pilot supplies them on the Aircraft screen, or the entry form records one when a converted tail is first flown (§4.3).
 2. **Crew schedule.** SkyWest's SkedPlus page exports in several formats (calendar, CSV and others). Low priority while every leg is typed; look at a sample when schedule import comes up.

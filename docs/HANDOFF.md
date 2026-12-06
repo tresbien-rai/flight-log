@@ -3,7 +3,8 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9e done (edit and delete). Next: 9f, the other profiles.
+Last updated: milestone 9, step 9e done (edit and delete); the 9f decisions recorded. Next: 9f1,
+the simulator form.
 
 ## State
 
@@ -104,8 +105,9 @@ App:
 - No manual light/dark switch; it follows the device.
 - Going to Import and back loses the current filters.
 - In the phone-size entry sheet, Escape and the arrow keys do nothing.
-- Only airline legs can be edited (9e); simulator, GA and instruction entries wait for their
-  forms (9f). Any entry of My logbook can be deleted.
+- Only airline legs can be edited (9e); simulator, ground, GA and instruction entries wait for
+  their forms (9f). Any entry of My logbook can be deleted. `profileFor` sends a ground session
+  to GA until the ground profile exists (9f2).
 - No "Undo my corrections" for an imported entry: putting every field back by hand removes the
   correction, but nothing does it in one step.
 - Books imported before milestone 5 have no stored source file. The audit needs both files
@@ -334,12 +336,32 @@ to `entryForm.roundtrip.test.ts`, which today forces every fixture flight to Par
 detail's "cannot be edited yet" text (`LogbookRoute`, `EntryFormRoute`) goes once every profile
 has a form.
 
-**9f. The other profiles** — **next**: simulator, GA (with optional hobbs and tach), instruction
-given, each for new entries and for editing.
+**9f. The other profiles** — **next**. Decided with the pilot on 2026-12-06 (DESIGN §5, "Decided
+with the pilot for step 9f"): five profiles, ground training being the fifth; a profile switch at
+the top of the form, starting from the employer on the date (Next leg and Return trip keep the
+previous profile; an edit switches only between the flight profiles); no lesson type; a new
+training device is added from the form like a new tail. One pull request per form, each for new
+entries and for editing:
+
+- **9f1. Simulator** — **next**: the profile switch, device (new ones added through aircraft
+  edits, with level and the type represented), session length, simulated instrument,
+  approaches, holds, instructor; its parts in `KEPT` / `FORM_KEYS` and its sessions in the
+  round-trip test.
+- **9f2. Ground training**: a new `ground` profile (`PROFILES`, `profileFor`, the entry-form
+  switches in Settings); date, length, instructor, remarks.
+- **9f3. GA**: typed total, or from block times or hobbs; hobbs and tach (DESIGN §4.2), the
+  previous hobbs-in offered as the next hobbs-out; passengers when switched on.
+- **9f4. Instruction given**: student, PIC = dual given = total, and the level-of-instruction
+  ticks (Private, Instrument, Commercial) that replace the `DG-` custom durations, imported
+  values included. The "cannot be edited yet" text goes with this slice.
 
 **9g. Importer:** convert marketing flight numbers in imports by employment; recognise a
 flight typed here that later arrives in an export (while logging in parallel), and link
 rather than duplicate.
+
+**9h. Built-in fields** (DESIGN §5, "Fields"): passenger count (on the airline form by default),
+the flag with a logbook filter, and event marks (flight review, IPC, checkride) as toggles for
+filtering and searching; the importers move passenger count and flag out of `custom`.
 
 **Small additions alongside:** a sync indicator in the header; a nudge after an import (and
 after "Build my logbook") that counts the entries with validation errors and opens the logbook on
@@ -347,6 +369,8 @@ them. Today the import screen lists only file issues and conversion notes, and e
 as ledger markers and under "With findings", which has no errors-only setting.
 
 **Not in milestone 9:** digital signatures (DESIGN §12.3), SkedPlus schedule import (§12.2),
-phones and merging two devices.
+phones and merging two devices. Recorded for when other pilots use the app (DESIGN §5, "Later"):
+training progressions in a larger Career section, currency tracking, fully custom fields, and a
+choice of profile on New entry.
 
 Open questions for the pilot are listed in DESIGN §12.
