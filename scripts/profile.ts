@@ -4,7 +4,7 @@
  *   npm run profile -- <logten|foreflight> <file> [--mapped]
  *
  * Prints counts and totals only: no names, remarks or row content. `--mapped` applies the
- * column mappings in scripts/columns.ts for user-defined fields.
+ * custom-column mappings in src/core/importers/presets.ts.
  */
 import { readFileSync } from 'node:fs';
 import { importForeFlight, importLogTen } from '../src/core/importers';

@@ -3,7 +3,8 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9d done (airline entry form). Next: 9e, edit and delete.
+Last updated: milestone 9, step 9d done (airline entry form); documents checked against the
+code on 2026-12-06. Next: 9e, edit and delete.
 
 ## State
 
@@ -18,13 +19,14 @@ Last updated: milestone 9, step 9d done (airline entry form). Next: 9e, edit and
 | 6 Aircraft management       | done                                |
 | 7 Experience report         | done                                |
 | 8 Drive sync + backups      | done (merge of two devices after 9) |
-| 9–10                        | not started (see DESIGN §11)        |
+| 9 Manual entry              | in progress: 9a–9d done, 9e next    |
+| 10 Export to the apps       | not started (see DESIGN §11)        |
 
 - **Branch:** `main` exists and is what Railway deploys. Work happens on a branch and reaches
-  `main` by pull request, merged by the agent once CI passes (see CLAUDE.md). In the
-  milestone 7 session the agent's merge was blocked by the session's own permission check, and
-  the pilot merged by hand; if that happens, say so and leave the merge to the pilot. GitHub's default branch may still be the first working branch
-  (`claude/clever-gauss-07u08g`); switch it to `main` in the repository settings.
+  `main` by pull request, merged by the agent once CI passes (see CLAUDE.md). If a session's
+  permission check blocks the merge, say so and leave it to the pilot. GitHub's default branch
+  is still the first working branch (`claude/clever-gauss-07u08g`, checked 2026-12-06); the
+  pilot should switch it to `main` in the repository settings.
 - **Hosting:** <https://flight-log.up.railway.app> (until 2026-11-23 it was `web-production-30875dbb.up.railway.app`, which no longer exists; the browser keeps data per address, so anything stored under the old one is reachable only from a copy of the app still running there). Railway project "Flight Log", service `web`, built from `main` on every
   push. `npm run build` then `npm start` (a static file server over `dist/`). Nothing on
   Railway stores logbook data; it lives in the browser's IndexedDB.
@@ -33,23 +35,26 @@ Last updated: milestone 9, step 9d done (airline entry form). Next: 9e, edit and
 
 ## Map of the code
 
-| Path                  | What it is                                                                                                                                                                       |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/core/model`      | Canonical types: `Entry`, `Airframe`, `AircraftType`, `Logbook`                                                                                                                  |
-| `src/core/aircraft`   | Built-in type list and `matchType`; the pilot's aircraft edits (`applyAircraftEdits`); drawings per type (`silhouetteOf`); engine buckets                                        |
-| `src/core/importers`  | `importLogTen`, `importForeFlight` → `SourceRecord`s; `toLogbook` → canonical entries; `presets.ts` holds this pilot's custom-column mappings                                    |
-| `src/core/reconcile`  | `matchRecords` (pairing two imports), `diffPair` (field-by-field comparison), `resolve` (apply decisions), `toMergedLogbook`                                                     |
-| `src/core/validation` | 35 rules, `validate`, per-source default rule switches                                                                                                                           |
-| `src/core/reports`    | `experienceReport` (layout in, tables out), built-in layouts, look-back dates, `reportToCsv`                                                                                     |
-| `src/core/backup`     | The backup file: shape and version (`types.ts`), `toBackup`, `parseBackup`, `summarizeBackup`, migrations                                                                        |
-| `src/core/query`      | `indexLogbook`, `filterEntries`, `sortEntries`, `totalEntries`, `groupEntries`, `aircraftUsage`                                                                                  |
-| `src/core/airports`   | Bundled airport table (generated, ~3 MB) and lookup                                                                                                                              |
-| `src/core/time`       | Durations in minutes; UTC clock ⇄ local date helpers; sun position (`isNight`, `isNightForLandings`)                                                                             |
-| `src/storage`         | Dexie database, `LogbookStore` (books, source files, decisions, aircraft edits, profile documents), `importFile`, `loadAudit`, `collectBackup` / `restoreBackup`, airport loader |
-| `src/app`             | React screens: shell, import, ledger, entry detail, report, aircraft, audit, settings; `art/silhouettes.ts` holds the type drawings                                              |
-| `scripts`             | `profile`, `audit`, `validate`, `report`, `build:airports` command-line tools                                                                                                    |
-| `fixtures`            | Synthetic exports that reproduce each file quirk; `fixtures/pair` is a matching LogTen + ForeFlight pair for the audit; `fixtures/backup` holds a sample backup per version      |
-| `data/`               | Git-ignored. Real exports and generated reports go here and nowhere else                                                                                                         |
+| Path                  | What it is                                                                                                                                                                                                                                                                               |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/core/model`      | Canonical types: `Entry`, `Airframe`, `AircraftType`, `Logbook`                                                                                                                                                                                                                          |
+| `src/core/aircraft`   | Built-in type list and `matchType`; the pilot's aircraft edits (`applyAircraftEdits`); drawings per type (`silhouetteOf`); engine buckets                                                                                                                                                |
+| `src/core/importers`  | `importLogTen`, `importForeFlight` → `SourceRecord`s; `toLogbook` → canonical entries; `presets.ts` holds this pilot's custom-column mappings                                                                                                                                            |
+| `src/core/reconcile`  | `matchRecords` (pairing two imports), `diffPair` (field-by-field comparison), `resolve` (apply decisions), `toMergedLogbook`                                                                                                                                                             |
+| `src/core/validation` | 36 rules, `validate`, per-source default rule switches                                                                                                                                                                                                                                   |
+| `src/core/reports`    | `experienceReport` (layout in, tables out), built-in layouts, look-back dates, `reportToCsv`                                                                                                                                                                                             |
+| `src/core/backup`     | The backup file: shape and version (`types.ts`), `toBackup`, `parseBackup`, `summarizeBackup`, migrations; `planSync` and `backupsToPrune` for Drive (`sync.ts`)                                                                                                                         |
+| `src/core/query`      | `indexLogbook`, `filterEntries`, `sortEntries`, `totalEntries`, `groupEntries`, `aircraftUsage`                                                                                                                                                                                          |
+| `src/core/airlines`   | `Airline`, `EmploymentPeriod`, the starter airline list, `employmentOn`; reading, converting and displaying flight numbers (`flightNumbers.ts`)                                                                                                                                          |
+| `src/core/profiles`   | The four entry profiles as data (what each shows, pre-fills and works out) and `isShown`                                                                                                                                                                                                 |
+| `src/core/entries`    | Drafts (`newDraft`, `nextLeg`, `returnTrip`, `draftFromEntry`), `finishDraft`, clock-time input (`resolveClock`), corrections to imported entries (`applyEntryEdits`)                                                                                                                    |
+| `src/core/airports`   | Bundled airport table (generated, ~3 MB) and lookup                                                                                                                                                                                                                                      |
+| `src/core/time`       | Durations in minutes; UTC clock ⇄ local date helpers; sun position (`isNight`, `isNightForLandings`)                                                                                                                                                                                     |
+| `src/storage`         | Dexie database, `LogbookStore` (books, source files, decisions, aircraft edits, entry corrections, profile documents), `importFile`, `loadAudit`, `saveEntry` (`entries.ts`), `collectBackup` / `restoreBackup`, Drive calls (`drive.ts`) and sync glue (`driveSync.ts`), airport loader |
+| `src/app`             | React screens: shell, import, ledger, entry detail, entry form, report, aircraft, audit, settings; `sync/DriveSyncProvider.tsx` runs Drive sync; `art/silhouettes.ts` holds the type drawings                                                                                            |
+| `scripts`             | `profile`, `audit`, `validate`, `report`, `build:airports` command-line tools                                                                                                                                                                                                            |
+| `fixtures`            | Synthetic exports that reproduce each file quirk; `fixtures/pair` is a matching LogTen + ForeFlight pair for the audit; `fixtures/backup` holds a sample backup per version                                                                                                              |
+| `data/`               | Git-ignored. Real exports and generated reports go here and nowhere else                                                                                                                                                                                                                 |
 
 Contracts live in each folder's `types.ts`. They were written first and the implementations
 built against them; change a contract deliberately, not in passing.
@@ -75,7 +80,7 @@ continuing. Things that needed correcting after delegation, as a guide to what t
   commercial / instrument / private students, `customTime10` is cross-country over 50 NM,
   identified by matching column totals against ForeFlight.
 - **ForeFlight has no flight number field.** The pilot puts flight numbers in the comments.
-  Nothing parses them out yet.
+  Nothing parses them out yet (see Known gaps).
 - **ForeFlight rounds every time to a tenth of an hour; LogTen keeps hundredths.** About 600
   matched flights differ only by this.
 - **The landing counts are not like-for-like** between the apps (LogTen's day/night counts
@@ -100,8 +105,11 @@ App:
 - No manual light/dark switch; it follows the device.
 - Going to Import and back loses the current filters.
 - In the phone-size entry sheet, Escape and the arrow keys do nothing.
-- Entry detail is read-only. There is no way to create, edit or delete an entry.
-- `main` ("My logbook") is written only by the "Build my logbook" button on the audit screen.
+- Entries can be created (9d) but not yet edited or deleted from the screen (9e). The storage
+  for corrections and deletions exists (9b).
+- The entry form checks a draft with `finishDraft` only (missing essentials, times out of
+  order). The validation rules do not run until the entry is saved, so DESIGN §6's "an error
+  blocks saving" is not yet true. Open question for the pilot (DESIGN §12).
 - Books imported before milestone 5 have no stored source file. The audit needs both files
   imported again once (`loadAudit` reports which are missing).
 - Column mappings for custom fields are hard-coded in `src/core/importers/presets.ts`
@@ -119,8 +127,9 @@ Core:
   lists decisions that no longer match anything.
 - In the two imported books the operating rule still defaults to Part 91 where the source
   does not state it. In the merged logbook it is proposed and confirmed on the audit screen.
-- Night time is taken from the source as typed. Computing it from times and position
-  (DESIGN §5) is not built, so there is no independent check on it beyond "not more than total".
+- Night time on imported entries is taken from the source as typed; there is no independent
+  check on it beyond "not more than total". Typed entries have it worked out from times and
+  position (`finishDraft`, 9a), but nothing yet compares an imported entry against that.
 - `totalSource` is always `typed` after import, even when clock times agree with the total.
 - The built-in type list (`src/core/aircraft/catalog.ts`) holds only the types this pilot has
   flown, the CRJ-450/550 conversions and two simulator types. Any other type keeps the
@@ -131,8 +140,10 @@ Core:
   and to set up a workflow for drawing them. The file's header says how to add one.
 - People are keyed by the words of their name in any order. Different spellings of one
   person (7 people in the real exports) are still separate people and show as crew differences.
-- No export to the apps (DESIGN §9), no Drive sync (§3.3). The backup file is the JSON export.
+- No export to the apps (DESIGN §9, milestone 10). The backup file is the JSON export.
 - Flight numbers are not parsed out of ForeFlight comments; they show up as longer remarks.
+  Imported marketing numbers are not yet converted to operating numbers either
+  (`convertFlightNumber` exists; wiring it into import is 9g).
 - Custom field definitions (`CUSTOM_FIELDS`, beside the column mappings in
   `src/core/importers/presets.ts`) are this pilot's, hard-coded like the mappings.
 - `npm audit` reports vulnerabilities in dev dependencies; not triaged.
@@ -212,9 +223,10 @@ file, restore, and Drive sync now; leave two-device merge until after milestone 
 
 **Built (DESIGN §3.3, "as built"):**
 
-- `src/core/backup`: the file shape (version 1), `toBackup`, `serializeBackup`, `parseBackup`
-  (refuses with a reason; migrates older versions), `summarizeBackup`. A synthetic sample of
-  version 1 is in `fixtures/backup/v1.json` and is read by the tests.
+- `src/core/backup`: the file shape (version 1 at milestone 8, version 2 since 9b), `toBackup`,
+  `serializeBackup`, `parseBackup` (refuses with a reason; migrates older versions),
+  `summarizeBackup`. A synthetic sample of each version is in `fixtures/backup/` and is read by
+  the tests.
 - `src/storage/backup.ts`: `collectBackup` reads the store; `restoreBackup` rebuilds the two
   imported books from the backup's export files (`convertSource`, shared with `importFile`)
   and writes everything in one transaction through the new `LogbookStore.replaceAll`.
@@ -231,14 +243,14 @@ the iPad home-screen app.
 
 **What is on the device** (Dexie database `flight-log`, schema version 3, `src/storage/db.ts`):
 
-| Table                                                        | What                                                                                                      | In the backup?                          |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `entries`, `airframes`, `aircraftTypes`, `devices`, `people` | three books (`logten`, `foreflight`, `main`), rows keyed by book                                          | `main` only; the other two are rebuilt  |
-| `books`                                                      | info per book (file name, import time, notes)                                                             | for `main`; rebuilt for the others      |
-| `sources`                                                    | the two export files as text (about 1.6 MB together)                                                      | yes                                     |
-| `decisions`                                                  | every audit decision                                                                                      | yes                                     |
-| `profile`                                                    | aircraft edits (`aircraftEdits`), saved report layouts (`doc:reportLayouts`), pilot details (`doc:pilot`) | yes                                     |
-| `settings`                                                   | display choices, selected book, working report layout, last-backup time                                   | name order and flight-number style only |
+| Table                                                        | What                                                                                                                                                                                                  | In the backup?                                              |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `entries`, `airframes`, `aircraftTypes`, `devices`, `people` | three books (`logten`, `foreflight`, `main`), rows keyed by book                                                                                                                                      | `main` only; the other two are rebuilt                      |
+| `books`                                                      | info per book (file name, import time, notes)                                                                                                                                                         | for `main`; rebuilt for the others                          |
+| `sources`                                                    | the two export files as text (about 1.6 MB together)                                                                                                                                                  | yes                                                         |
+| `decisions`                                                  | every audit decision                                                                                                                                                                                  | yes                                                         |
+| `profile`                                                    | aircraft edits (`aircraftEdits`), entry corrections (`entryEdits`), and the documents `doc:reportLayouts`, `doc:pilot`, `doc:employment`, `doc:airlines`, `doc:profileSettings` (entry-form switches) | yes                                                         |
+| `settings`                                                   | display choices, selected book, working report layout, last-backup time, Drive sync state, the unsaved entry-form draft (`entry.draft`)                                                               | name order, flight-number style and partner-code style only |
 
 A new table or profile document must be added to the backup (`BackupContents`, `collectBackup`,
 `restoreBackup`, `replaceAll`) with a new version and migration, or it will not survive a restore.

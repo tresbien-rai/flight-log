@@ -1,6 +1,6 @@
 # Flight Log — Design Document
 
-Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built; sections marked "as built" describe what exists, the rest is the plan.
+Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9d are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
 
 ## 1. What this is
 
@@ -175,7 +175,7 @@ This matters for three reasons. The logic is the valuable part and must be exhau
 
 ### 3.3 Storage and sync
 
-- **Local:** IndexedDB via Dexie. Tables: entries, airframes, aircraft types, people, airports (user-added only), custom field definitions, import batches, reconciliation decisions, settings.
+- **Local:** IndexedDB via Dexie. Tables: entries, airframes, aircraft types, people, airports (user-added only), custom field definitions, import batches, reconciliation decisions, settings. As built, the tables are those listed in `docs/HANDOFF.md` ("What is on the device"); user-added airports, custom field definitions (still hard-coded in `src/core/importers/presets.ts`) and import batches are not built yet.
 - **Remote:** a visible "Flight Log" folder the app creates in Drive, using the narrow `drive.file` permission (the app can see only files it created). The folder is visible to the pilot, so the logbook file and backups can be copied or downloaded without the app.
 - **File shape:** one `logbook.json` containing every record (about 2 MB for the current logbook), plus `backups/logbook-YYYY-MM-DD.json` written at most once a day and before every import or bulk change.
 - **Merging two devices:** every record has an `updatedAt` and deletions leave a tombstone. On sync, the app downloads the remote file, merges record by record (newest edit wins per record), and uploads using Drive's version check so a concurrent upload is detected and retried instead of overwritten. For one pilot on one or two devices this is enough; it is deliberately not a general collaborative-editing system.
@@ -473,7 +473,7 @@ interface Finding {
 }
 ```
 
-- **Error** — cannot be true. Blocks saving a new entry; on imported entries it is shown and must be fixed or explicitly overridden.
+- **Error** — cannot be true. Blocks saving a new entry; on imported entries it is shown and must be fixed or explicitly overridden. (As built at step 9d, the entry form blocks saving only on `finishDraft`'s own checks; the rule set runs once the entry is saved. See §12.)
 - **Warning** — unlikely. Saved, but listed until fixed or acknowledged.
 - **Note** — incomplete or worth a look.
 
@@ -686,7 +686,7 @@ interface DraftEntry {
 
 ## 11. Build order
 
-Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is next; merging two devices follows it.
+Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9d built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
 
 | #     | Milestone                                                     | What exists at the end                                                                            |
 | ----- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -722,3 +722,4 @@ Answered: logbook date, time entry, report layout, converted variants, custom fi
 1. **Conversion dates** for the CRJ-700 → CRJ-550 tails in the logbook (and later CRJ-200 → CRJ-450). Wanted in milestone 9; the pilot supplies them on the Aircraft screen, or the entry form records one when a converted tail is first flown (§4.3).
 2. **Crew schedule.** SkyWest's SkedPlus page exports in several formats (calendar, CSV and others). Low priority while every leg is typed; look at a sample when schedule import comes up.
 3. **Digital signatures** (to research, not milestone 9). LogTen and ForeFlight hold instructors' and examiners' electronic signatures on some entries. Find out what the FAA requires of electronic logbook signatures (its guidance on electronic signatures and recordkeeping), whether either app can export a signature with enough to verify it, and how a signed entry would be locked against edits here. Until then the pilot's printed LogTen pages stand as the record of signed entries.
+4. **Validation on the entry form.** §6 says an error blocks saving a new entry. The form built at step 9d blocks only on `finishDraft`'s checks (missing essentials, times out of order); the 36 validation rules run after saving, and their findings appear in the logbook. Either run the rules on the form (errors block Save, warnings shown before saving), or keep the present behaviour and change §6. To decide before 9e or 9f.
