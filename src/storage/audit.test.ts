@@ -197,6 +197,7 @@ describe('aircraft edits', () => {
       airframes: {},
       devices: {},
       added: {},
+      addedDevices: {},
     });
     const listener = vi.fn();
     const off = store.subscribe(listener);
@@ -205,6 +206,7 @@ describe('aircraft edits', () => {
       airframes: { 'af:N101AB': { serialNumber: '172S9999' } },
       devices: {},
       added: {},
+      addedDevices: {},
     };
     await store.saveAircraftEdits(edits);
     await vi.waitFor(() => expect(listener).toHaveBeenCalled());

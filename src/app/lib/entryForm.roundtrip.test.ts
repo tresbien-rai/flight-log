@@ -1,6 +1,6 @@
 /**
  * Opening an entry for editing and saving it untouched must change nothing. Checked on every
- * flight of the synthetic exports in `fixtures/`, converted as the Import screen does, with the
+ * flight and simulator session of the synthetic exports in `fixtures/`, converted as the Import screen does, with the
  * real airport table, in both clock modes.
  */
 import { describe, expect, it } from 'vitest';
@@ -9,12 +9,11 @@ import { createAirportLookup, type AirportData } from '@core/airports';
 import airportData from '@core/airports/airports.data.json' with { type: 'json' };
 import { editBetween } from '@core/entries';
 import { importForeFlight, importLogTen, toLogbook } from '@core/importers';
-import { profileFor } from '@core/profiles';
 import foreflightSample from '../../../fixtures/foreflight/sample.csv?raw';
 import logtenSample from '../../../fixtures/logten/sample.txt?raw';
 import foreflightPair from '../../../fixtures/pair/foreflight.csv?raw';
 import logtenPair from '../../../fixtures/pair/logten.txt?raw';
-import { evaluateForm, formFromEntry, type FormContext } from './entryForm';
+import { evaluateForm, formFromEntry, hasForm, type FormContext } from './entryForm';
 
 const airports = createAirportLookup(airportData as unknown as AirportData);
 const FILES = [
@@ -25,9 +24,10 @@ const FILES = [
 ] as const;
 
 describe('editing an imported entry untouched', () => {
-  it('changes nothing on any flight of the fixture exports', () => {
+  it('changes nothing on any flight or simulator session of the fixture exports', () => {
     const changed: string[] = [];
     let checked = 0;
+    let sessions = 0;
     for (const [source, file, text] of FILES) {
       const imported = source === 'logten' ? importLogTen(text) : importForeFlight(text);
       const converted = toLogbook(imported, { airports }).logbook;
@@ -40,10 +40,12 @@ describe('editing an imported entry untouched', () => {
         ),
       };
       const ctx: FormContext = { airports, logbook, employment: [], airlines: airlineDirectory() };
-      // A flight with no time at all cannot be saved until it has some (or is deleted).
+      // An entry with no time at all cannot be saved until it has some (or is deleted).
       const legs = logbook.entries.filter(
-        (e) => e.kind === 'flight' && profileFor(e) === 'airline' && e.durations.total > 0,
+        (e) =>
+          hasForm(e) && (e.kind === 'simulator' ? e.durations.simulator : e.durations.total) > 0,
       );
+      sessions += legs.filter((e) => e.kind === 'simulator').length;
       checked += legs.length;
       for (const leg of legs) {
         for (const clockMode of ['utc', 'local'] as const) {
@@ -60,6 +62,7 @@ describe('editing an imported entry untouched', () => {
       }
     }
     expect(checked).toBeGreaterThan(5);
+    expect(sessions).toBe(5);
     expect(changed).toEqual([]);
   });
 });

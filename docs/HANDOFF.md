@@ -3,8 +3,8 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9e done (edit and delete); the 9f decisions recorded. Next: 9f1,
-the simulator form.
+Last updated: milestone 9, step 9f1 done (the simulator form). Next: 9f2, the ground training
+form.
 
 ## State
 
@@ -19,7 +19,7 @@ the simulator form.
 | 6 Aircraft management       | done                                |
 | 7 Experience report         | done                                |
 | 8 Drive sync + backups      | done (merge of two devices after 9) |
-| 9 Manual entry              | in progress: 9a–9e done, 9f next    |
+| 9 Manual entry              | in progress: 9a–9f1 done, 9f2 next  |
 | 10 Export to the apps       | not started (see DESIGN §11)        |
 
 - **Branch:** `main` exists and is what Railway deploys. Work happens on a branch and reaches
@@ -105,9 +105,11 @@ App:
 - No manual light/dark switch; it follows the device.
 - Going to Import and back loses the current filters.
 - In the phone-size entry sheet, Escape and the arrow keys do nothing.
-- Only airline legs can be edited (9e); simulator, ground, GA and instruction entries wait for
-  their forms (9f). Any entry of My logbook can be deleted. `profileFor` sends a ground session
-  to GA until the ground profile exists (9f2).
+- Only airline legs and simulator sessions can be edited or followed by Next leg (9e, 9f1);
+  ground, GA and instruction entries wait for their forms (9f2–9f4). Any entry of My logbook can
+  be deleted. `profileFor` sends a ground session to GA until the ground profile exists (9f2).
+- A new entry always starts as an airline leg; DESIGN §5 has it start as GA when the date has no
+  airline job, once the GA form exists (9f3).
 - No "Undo my corrections" for an imported entry: putting every field back by hand removes the
   correction, but nothing does it in one step.
 - Books imported before milestone 5 have no stored source file. The audit needs both files
@@ -329,25 +331,25 @@ The form runs the validation rules before saving (`validateEntry`; decided with 
 
 **9e. Edit and delete** — **done**; DESIGN §5 "step 9e". Decided with the pilot (2026-12-06): an
 entry that breaks an error rule cannot be saved after any edit, even an unrelated one, until the
-error is fixed; there is no override (DESIGN §6). For 9f: `formFromEntry` and the `KEPT` table in
-`src/app/lib/entryForm.ts` assume the airline form's fields. Each new form needs its own parts
-in `KEPT` and `FORM_KEYS` (a GA form adds a typed total, hobbs and tach), and its entries added
-to `entryForm.roundtrip.test.ts`, which today forces every fixture flight to Part 121. The
+error is fixed; there is no override (DESIGN §6). For each 9f form, in `src/app/lib/entryForm.ts`:
+add the profile to `FORM_PROFILES` (and `PROFILE_NAMES` in the route), list the entry fields the
+form fills in `formKeys` (the rest is carried in `base`), add its inputs to `KEPT`, its typed
+durations to `typedDurationsFor`, and check its entries in `entryForm.roundtrip.test.ts`, which
+today forces every fixture flight that is not instruction to Part 121. The
 detail's "cannot be edited yet" text (`LogbookRoute`, `EntryFormRoute`) goes once every profile
 has a form.
 
-**9f. The other profiles** — **next**. Decided with the pilot on 2026-12-06 (DESIGN §5, "Decided
+**9f. The other profiles** — **in progress** (9f1 done). Decided with the pilot on 2026-12-06 (DESIGN §5, "Decided
 with the pilot for step 9f"): five profiles, ground training being the fifth; a profile switch at
 the top of the form, starting from the employer on the date (Next leg and Return trip keep the
 previous profile; an edit switches only between the flight profiles); no lesson type; a new
 training device is added from the form like a new tail. One pull request per form, each for new
 entries and for editing:
 
-- **9f1. Simulator** — **next**: the profile switch, device (new ones added through aircraft
-  edits, with level and the type represented), session length, simulated instrument,
-  approaches, holds, instructor; its parts in `KEPT` / `FORM_KEYS` and its sessions in the
-  round-trip test.
-- **9f2. Ground training**: a new `ground` profile (`PROFILES`, `profileFor`, the entry-form
+- **9f1. Simulator** — **done**; DESIGN §5 "step 9f1". The profile switch, device (new ones
+  added through `aircraftEdits.addedDevices`), session length, simulated instrument, dual
+  received, approaches, holds, instructor; sessions in the round-trip test.
+- **9f2. Ground training** — **next**: a new `ground` profile (`PROFILES`, `profileFor`, the entry-form
   switches in Settings); date, length, instructor, remarks.
 - **9f3. GA**: typed total, or from block times or hobbs; hobbs and tach (DESIGN §4.2), the
   previous hobbs-in offered as the next hobbs-out; passengers when switched on.

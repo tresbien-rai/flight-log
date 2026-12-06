@@ -44,9 +44,20 @@ export interface AircraftEdits {
    * tail, the imported aircraft is kept and this one's fields apply to it as an edit.
    */
   added: Record<string, Airframe>;
+  /**
+   * Training devices the pilot added (from the entry form), by device id. Like `added`: when an
+   * import later brings the same device, the imported one is kept and these fields apply to it.
+   */
+  addedDevices: Record<string, TrainingDevice>;
 }
 
-export const NO_EDITS: AircraftEdits = { types: {}, airframes: {}, devices: {}, added: {} };
+export const NO_EDITS: AircraftEdits = {
+  types: {},
+  airframes: {},
+  devices: {},
+  added: {},
+  addedDevices: {},
+};
 
 /** Fills in parts an older stored copy does not have. */
 export function completeEdits(stored: Partial<AircraftEdits> | undefined): AircraftEdits {
@@ -55,6 +66,7 @@ export function completeEdits(stored: Partial<AircraftEdits> | undefined): Aircr
     airframes: stored?.airframes ?? {},
     devices: stored?.devices ?? {},
     added: stored?.added ?? {},
+    addedDevices: stored?.addedDevices ?? {},
   };
 }
 
@@ -97,7 +109,13 @@ function defined<T extends object>(obj: T): Partial<T> {
  */
 export function applyAircraftEdits(logbook: Logbook, edits: AircraftEdits): Logbook {
   const empty = (r: Record<string, unknown> | undefined) => !r || Object.keys(r).length === 0;
-  if (empty(edits.types) && empty(edits.airframes) && empty(edits.devices) && empty(edits.added)) {
+  if (
+    empty(edits.types) &&
+    empty(edits.airframes) &&
+    empty(edits.devices) &&
+    empty(edits.added) &&
+    empty(edits.addedDevices)
+  ) {
     return logbook;
   }
   const frameEdits: Record<string, AirframeEdit> = { ...edits.airframes };
@@ -143,9 +161,21 @@ export function applyAircraftEdits(logbook: Logbook, edits: AircraftEdits): Logb
 
   // Types: edit the ones that exist, create the ones edits or airframes now name.
   const types = new Map(logbook.aircraftTypes.map((t) => [t.id, t]));
-  // Devices: apply edits, then fold merged devices into the one they are merged into.
-  const deviceEdits = edits.devices ?? {};
-  const deviceIds = new Set(logbook.devices.map((d) => d.id));
+  // Devices: add the pilot's, apply edits, then fold merged devices into the one they are
+  // merged into. An added device the import now knows applies to it as an edit.
+  const deviceEdits: Record<string, DeviceEdit> = { ...edits.devices };
+  const importedDevices = new Set(logbook.devices.map((d) => d.id));
+  const addedDevices: TrainingDevice[] = [];
+  for (const [id, device] of Object.entries(edits.addedDevices ?? {})) {
+    if (importedDevices.has(id)) {
+      const { level, represents, notes } = device;
+      deviceEdits[id] = { ...defined({ level, represents, notes }), ...deviceEdits[id] };
+    } else {
+      addedDevices.push(device);
+    }
+  }
+  const allDevices = [...logbook.devices, ...addedDevices];
+  const deviceIds = new Set(allDevices.map((d) => d.id));
   const mergedInto = new Map<string, string>();
   for (const [id, edit] of Object.entries(deviceEdits)) {
     const target = edit.mergedInto;
@@ -159,7 +189,7 @@ export function applyAircraftEdits(logbook: Logbook, edits: AircraftEdits): Logb
       mergedInto.set(id, target);
     }
   }
-  const devices: TrainingDevice[] = logbook.devices
+  const devices: TrainingDevice[] = allDevices
     .filter((d) => !mergedInto.has(d.id))
     .map((d) => {
       const edit = deviceEdits[d.id];
@@ -276,6 +306,20 @@ export function parseConversionList(text: string): {
     }
   }
   return { rows, rejected };
+}
+
+/** The device id the import gives a training device's name. */
+export const deviceIdOf = (name: string): string => `dev:${name.trim().toUpperCase()}`;
+
+/** A training device as the pilot enters it on the entry form. */
+export function newDevice(
+  name: string,
+  level: TrainingDevice['level'],
+  represents?: string,
+): TrainingDevice {
+  const device: TrainingDevice = { id: deviceIdOf(name), name: name.trim(), level };
+  if (represents) device.represents = represents;
+  return device;
 }
 
 /** The airframe id the import gives a tail. */

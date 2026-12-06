@@ -5,7 +5,9 @@
  */
 import {
   applyAircraftEdits,
+  deviceIdOf,
   newAirframe,
+  newDevice,
   NO_EDITS,
   typeChangeOn,
   type TypeChange,
@@ -38,18 +40,21 @@ import {
   type Approach,
   type ApproachType,
   type CrewRole,
+  type DeviceLevel,
   type DurationField,
   type Entry,
+  type EntryKind,
   type EntryEvent,
   type Logbook,
   type Person,
   type Seat,
+  type TrainingDevice,
 } from '@core/model';
 import { PROFILES, profileFor, type ProfileId } from '@core/profiles';
 import { formatHM, parseDuration } from '@core/time';
 import { validateEntry, type Finding } from '@core/validation';
 
-/** Durations the pilot may type over what is worked out. */
+/** Durations the pilot may type over what is worked out, on the airline form. */
 export const TYPED_DURATIONS = [
   'night',
   'actualInstrument',
@@ -58,7 +63,32 @@ export const TYPED_DURATIONS = [
   'sic',
   'crossCountry',
 ] as const satisfies readonly DurationField[];
-export type TypedDuration = (typeof TYPED_DURATIONS)[number];
+
+/** Durations typed on the simulator form: the session's length, then the rest. */
+export const SIMULATOR_DURATIONS = [
+  'simulator',
+  'simulatedInstrument',
+  'dualReceived',
+] as const satisfies readonly DurationField[];
+
+export type TypedDuration = (typeof TYPED_DURATIONS)[number] | (typeof SIMULATOR_DURATIONS)[number];
+
+/** The durations a profile's form shows for typing. */
+export function typedDurationsFor(profile: ProfileId): readonly TypedDuration[] {
+  return PROFILES[profile].kind === 'simulator' ? SIMULATOR_DURATIONS : TYPED_DURATIONS;
+}
+
+/**
+ * The profiles that have a form so far (DESIGN §5, step 9f): the others' entries cannot be
+ * made or edited here yet.
+ */
+export const FORM_PROFILES: readonly ProfileId[] = ['airline', 'simulator'];
+
+/** Whether an entry of My logbook can be opened in a form. */
+export function hasForm(entry: Pick<Entry, 'kind' | 'rule' | 'durations'>): boolean {
+  const profile = profileFor(entry);
+  return FORM_PROFILES.includes(profile) && PROFILES[profile].kind === entry.kind;
+}
 
 export interface CrewRow {
   name: string;
@@ -108,6 +138,11 @@ export interface FormState {
   tail: string;
   /** The type the tail is in on this flight; blank keeps the type it has. */
   typeId: string;
+  /** A simulator session's training device, by name. */
+  device: string;
+  /** For a device the book does not know yet: its level and the type it represents. */
+  deviceLevel: DeviceLevel | '';
+  deviceType: string;
   from: string;
   to: string;
   clockMode: ClockMode;
@@ -154,7 +189,26 @@ export interface FormEvaluation {
   typeChange?: TypeChange & { airframeId: string };
   /** The type the tail has on the date, before any change. */
   currentType?: string;
+  /** A simulator session's training device, when the book knows it. */
+  device?: TrainingDevice;
+  /** A training device the book does not know yet, to add on saving. */
+  newDevice?: TrainingDevice;
   newPeople: Person[];
+}
+
+/** Parts of the form a saved draft from before they existed lacks. */
+const LATER_PARTS: Pick<FormState, 'device' | 'deviceLevel' | 'deviceType'> = {
+  device: '',
+  deviceLevel: '',
+  deviceType: '',
+};
+
+/** A form kept in the store, with any part added since it was kept filled in. */
+export function completeForm(saved: FormState): FormState {
+  const done = { ...LATER_PARTS, ...saved };
+  if (done.editing)
+    done.editing = { ...done.editing, loaded: { ...LATER_PARTS, ...done.editing.loaded } };
+  return done;
 }
 
 const upper = (s: string) => s.trim().toUpperCase();
@@ -180,6 +234,20 @@ export function airframeForTail(
   return wearing.find((f) => valueOn(f.registrations, date) === wanted) ?? wearing[0];
 }
 
+/** The training device called `name`, by its id or its name in any case. */
+export function deviceForName(
+  logbook: Logbook | undefined,
+  name: string,
+): TrainingDevice | undefined {
+  const wanted = name.trim().toUpperCase();
+  if (!wanted || !logbook) return undefined;
+  const id = deviceIdOf(name);
+  return (
+    logbook.devices.find((d) => d.id === id) ??
+    logbook.devices.find((d) => d.name.trim().toUpperCase() === wanted)
+  );
+}
+
 /** Turns the form into a draft and checks it, without saving anything. */
 export function evaluateForm(
   state: FormState,
@@ -187,100 +255,105 @@ export function evaluateForm(
   ids: { now: string; newId: string },
 ): FormEvaluation {
   const problems: DraftProblem[] = [];
+  const kind = PROFILES[state.profile].kind;
+  const isFlight = kind === 'flight';
   const from = upper(state.from);
   const to = upper(state.to);
-  const fromAirport = from ? ctx.airports?.(from) : undefined;
-  const toAirport = to ? ctx.airports?.(to) : undefined;
+  const fromAirport = isFlight && from ? ctx.airports?.(from) : undefined;
+  const toAirport = isFlight && to ? ctx.airports?.(to) : undefined;
 
   const fields: DraftFields = {
     ...state.base,
-    kind: 'flight',
+    kind,
     date: state.date,
     source: state.base.source ?? { kind: 'manual' },
   };
-  for (const key of [
-    'from',
-    'to',
-    'flightNumber',
-    'marketingCarrier',
-    'airframeId',
-    'seat',
-    'out',
-    'off',
-    'on',
-    'in',
-    'route',
-    'remarks',
-    'durations',
-    'dayTakeoffs',
-    'nightTakeoffs',
-    'landings',
-    'events',
-  ] as const) {
-    delete fields[key];
-  }
-  if (from) fields.from = fromAirport?.ident ?? from;
-  if (to) fields.to = toAirport?.ident ?? to;
-
-  // Rule and operator from the job on the date, unless the entry already has them.
-  const job = employmentOn(ctx.employment, state.date);
-  if (!fields.rule && job) fields.rule = job.rule;
-  if (!fields.operatorId && job) fields.operatorId = job.airline;
-
-  // Flight number.
-  const read = readFlightNumber(
-    state.flightNumber,
-    job ? operatorOf(job, ctx.airlines) : undefined,
-    state.partner,
-  );
-  if (read.ok) {
-    fields.flightNumber = read.flightNumber;
-    if (read.marketingCarrier) fields.marketingCarrier = read.marketingCarrier;
-  } else if (read.reason === 'no-employer') {
-    problems.push({
-      field: 'flightNumber',
-      message:
-        'Add your job in Settings → Employment, or type the airline’s code with the number (SKW5123).',
-    });
-  } else if (read.reason === 'not-a-flight-number') {
-    problems.push({ field: 'flightNumber', message: 'That is not a flight number.' });
+  for (const key of formKeys(kind)) {
+    if (key !== 'kind' && key !== 'date') delete fields[key];
   }
 
-  // Aircraft.
-  const tail = upper(state.tail);
-  const airframe = airframeForTail(ctx.logbook, tail, state.date);
+  let airframe: Airframe | undefined;
   let newFrame: Airframe | undefined;
   let typeChange: FormEvaluation['typeChange'];
-  const currentType = airframe ? valueOn(airframe.configurations, state.date) : undefined;
-  if (airframe) {
-    fields.airframeId = airframe.id;
-    if (state.typeId && state.typeId !== currentType) {
-      const change = typeChangeOn(airframe, state.date, state.typeId);
-      if (change) typeChange = { ...change, airframeId: airframe.id };
+  let currentType: string | undefined;
+  let device: TrainingDevice | undefined;
+  let newDev: TrainingDevice | undefined;
+
+  if (isFlight) {
+    if (from) fields.from = fromAirport?.ident ?? from;
+    if (to) fields.to = toAirport?.ident ?? to;
+
+    // Rule and operator from the job on the date, unless the entry already has them.
+    const job = employmentOn(ctx.employment, state.date);
+    if (!fields.rule && job) fields.rule = job.rule;
+    if (!fields.operatorId && job) fields.operatorId = job.airline;
+
+    // Flight number.
+    const read = readFlightNumber(
+      state.flightNumber,
+      job ? operatorOf(job, ctx.airlines) : undefined,
+      state.partner,
+    );
+    if (read.ok) {
+      fields.flightNumber = read.flightNumber;
+      if (read.marketingCarrier) fields.marketingCarrier = read.marketingCarrier;
+    } else if (read.reason === 'no-employer') {
+      problems.push({
+        field: 'flightNumber',
+        message:
+          'Add your job in Settings → Employment, or type the airline’s code with the number (SKW5123).',
+      });
+    } else if (read.reason === 'not-a-flight-number') {
+      problems.push({ field: 'flightNumber', message: 'That is not a flight number.' });
     }
-  } else if (tail) {
-    if (!state.typeId) {
-      problems.push({ field: 'typeId', message: `${tail} is new: choose its type.` });
-    } else {
-      newFrame = newAirframe(tail, state.typeId);
-      fields.airframeId = newFrame.id;
+
+    // Aircraft.
+    const tail = upper(state.tail);
+    airframe = airframeForTail(ctx.logbook, tail, state.date);
+    currentType = airframe ? valueOn(airframe.configurations, state.date) : undefined;
+    if (airframe) {
+      fields.airframeId = airframe.id;
+      if (state.typeId && state.typeId !== currentType) {
+        const change = typeChangeOn(airframe, state.date, state.typeId);
+        if (change) typeChange = { ...change, airframeId: airframe.id };
+      }
+    } else if (tail) {
+      if (!state.typeId) {
+        problems.push({ field: 'typeId', message: `${tail} is new: choose its type.` });
+      } else {
+        newFrame = newAirframe(tail, state.typeId);
+        fields.airframeId = newFrame.id;
+      }
+    }
+
+    // Times.
+    const { clock, errors } = resolveClock(state.date, state.times, state.clockMode, {
+      from: fromAirport?.tz,
+      to: toAirport?.tz,
+    });
+    Object.assign(fields, clock);
+    for (const [field, message] of Object.entries(errors)) problems.push({ field, message });
+
+    if (state.seat) fields.seat = state.seat;
+    fields.pilotFlying = state.pilotFlying;
+  } else if (kind === 'simulator') {
+    // The training device: one the book knows, or a new one with its level.
+    const name = state.device.trim();
+    device = deviceForName(ctx.logbook, name);
+    if (device) fields.deviceId = device.id;
+    else if (name) {
+      if (!state.deviceLevel) {
+        problems.push({ field: 'deviceLevel', message: `${name} is new: choose its level.` });
+      } else {
+        newDev = newDevice(name, state.deviceLevel, state.deviceType || undefined);
+        fields.deviceId = newDev.id;
+      }
     }
   }
-
-  // Times.
-  const { clock, errors } = resolveClock(state.date, state.times, state.clockMode, {
-    from: fromAirport?.tz,
-    to: toAirport?.tz,
-  });
-  Object.assign(fields, clock);
-  for (const [field, message] of Object.entries(errors)) problems.push({ field, message });
-
-  if (state.seat) fields.seat = state.seat;
-  fields.pilotFlying = state.pilotFlying;
 
   // Typed durations, over those the form does not show (kept from an edited entry).
   const durations: Partial<Record<DurationField, number>> = { ...state.base.durations };
-  for (const field of TYPED_DURATIONS) {
+  for (const field of typedDurationsFor(state.profile)) {
     const text = state.durations[field];
     if (text === undefined || text.trim() === '') continue;
     const minutes = parseDuration(text);
@@ -292,7 +365,7 @@ export function evaluateForm(
   }
   if (Object.keys(durations).length > 0) fields.durations = durations;
 
-  if (state.landings) {
+  if (isFlight && state.landings) {
     const l = state.landings;
     fields.dayTakeoffs = l.dayTakeoffs;
     fields.nightTakeoffs = l.nightTakeoffs;
@@ -304,7 +377,8 @@ export function evaluateForm(
     };
   }
 
-  // Approaches, go-arounds, holds.
+  // Approaches, go-arounds, holds. A flight's approach is at the arrival airport unless
+  // another is typed; a simulator's only where one is typed.
   const approaches: Approach[] = [];
   state.approaches.forEach((row, i) => {
     const runway = runwayOf(row.runway);
@@ -313,12 +387,12 @@ export function evaluateForm(
     }
     const approach: Approach = { type: row.type };
     if (runway) approach.runway = runway;
-    const airport = upper(row.airport) || fields.to || fields.from;
+    const airport = upper(row.airport) || (isFlight ? fields.to || fields.from : undefined);
     if (airport) approach.airport = airport;
     approaches.push(approach);
   });
   fields.approaches = approaches;
-  if (state.events.length > 0) {
+  if (isFlight && state.events.length > 0) {
     fields.events = state.events.map((e) => {
       const reason = e.reason?.trim();
       return reason ? { kind: e.kind, reason } : { kind: e.kind };
@@ -330,7 +404,7 @@ export function evaluateForm(
       problems.push({ field: 'holds', message: 'Holds is a whole number.' });
     } else fields.holds = holds;
   }
-  if (state.route.trim()) fields.route = state.route.trim();
+  if (isFlight && state.route.trim()) fields.route = state.route.trim();
   if (state.remarks.trim()) fields.remarks = state.remarks.trim();
 
   // Crew: people the book knows, and new ones.
@@ -360,7 +434,9 @@ export function evaluateForm(
       fields.durations = rest;
       delete fields.totalSource;
     }
+    const shown = new Set<keyof Entry>(formKeys(kind));
     for (const part of KEPT) {
+      if (!part.keys.every((key) => shown.has(key))) continue;
       if (!part.inputs.every((key) => same(state[key], loaded[key]))) continue;
       const target = fields as Record<string, unknown>;
       for (const key of part.keys) {
@@ -375,6 +451,7 @@ export function evaluateForm(
         newFrame = undefined;
         typeChange = undefined;
       }
+      if (part.keys.includes('deviceId')) newDev = undefined;
       if (part.keys.includes('crew')) newPeople.length = 0;
     }
   }
@@ -403,12 +480,20 @@ export function evaluateForm(
       editBetween(entry, out, ids.now) === undefined &&
       newPeople.length === 0 &&
       !newFrame &&
-      !typeChange;
+      !typeChange &&
+      !newDev;
   }
-  const all = [...problems, ...(finished.ok ? [] : finished.problems)];
+  // A new tail or device without its type or level is already said; not "missing" as well.
+  const saidAlready = (field: string) =>
+    (field === 'airframeId' && problems.some((p) => p.field === 'typeId')) ||
+    (field === 'deviceId' && problems.some((p) => p.field === 'deviceLevel'));
+  const all = [
+    ...problems,
+    ...(finished.ok ? [] : finished.problems.filter((p) => !saidAlready(p.field))),
+  ];
   const findings =
     finished.ok && all.length === 0
-      ? checkEntry(finished.entry, ctx, { newFrame, typeChange, newPeople })
+      ? checkEntry(finished.entry, ctx, { newFrame, typeChange, newDevice: newDev, newPeople })
       : [];
   for (const f of findings) {
     if (f.severity === 'error') all.push({ field: `rule:${f.ruleId}`, message: f.message });
@@ -426,6 +511,8 @@ export function evaluateForm(
   if (newFrame) evaluation.newAirframe = newFrame;
   if (typeChange) evaluation.typeChange = typeChange;
   if (currentType) evaluation.currentType = currentType;
+  if (device) evaluation.device = device;
+  if (newDev) evaluation.newDevice = newDev;
   return evaluation;
 }
 
@@ -471,6 +558,11 @@ const KEPT: readonly {
     problems: (f) => f === 'flightNumber',
   },
   { inputs: ['tail', 'typeId', 'date'], keys: ['airframeId'], problems: (f) => f === 'typeId' },
+  {
+    inputs: ['device', 'deviceLevel', 'deviceType'],
+    keys: ['deviceId'],
+    problems: (f) => f === 'deviceLevel',
+  },
   { inputs: ['from', 'to'], keys: ['from', 'to'], problems: () => false },
   {
     inputs: ['times', 'clockMode', 'date', 'from', 'to'],
@@ -491,8 +583,8 @@ const KEPT: readonly {
   { inputs: ['crew'], keys: ['crew'], problems: () => false },
 ];
 
-/** Parts of an entry the form fills in itself; the rest is carried in `base`. */
-const FORM_KEYS = [
+/** Parts of an entry the airline form fills in itself; the rest is carried in `base`. */
+const FLIGHT_KEYS = [
   'kind',
   'date',
   'flightNumber',
@@ -519,6 +611,26 @@ const FORM_KEYS = [
 ] as const satisfies readonly (keyof Entry)[];
 
 /**
+ * Parts of an entry the simulator form fills in itself. Anything else an imported session
+ * carries (airports, landings in a full flight simulator, PIC) is kept as it is.
+ */
+const SIMULATOR_KEYS = [
+  'kind',
+  'date',
+  'deviceId',
+  'durations',
+  'approaches',
+  'holds',
+  'remarks',
+  'crew',
+] as const satisfies readonly (keyof Entry)[];
+
+/** Parts of an entry the form for this kind of entry fills in; the rest is in `base`. */
+function formKeys(kind: EntryKind): readonly (keyof Entry)[] {
+  return kind === 'simulator' ? SIMULATOR_KEYS : FLIGHT_KEYS;
+}
+
+/**
  * The form for editing an entry of My logbook. Opened and saved untouched, it gives back the
  * entry as stored. Durations and landings are typed in only where the stored value differs
  * from what the form would work out, so that changing the times or airports still updates
@@ -538,15 +650,20 @@ export function formFromEntry(
   const fromTz = entry.from ? ctx.airports?.(entry.from)?.tz : undefined;
   const toTz = entry.to ? ctx.airports?.(entry.to)?.tz : undefined;
 
+  const profile = profileFor(entry);
+  const isFlight = entry.kind === 'flight';
   const base = structuredClone(entry) as DraftFields;
-  for (const key of FORM_KEYS) delete base[key];
+  for (const key of formKeys(entry.kind)) delete base[key];
   // The total stands as stored unless it was worked out from block times: imported totals are
   // typed (and may be rounded), and an entry without times has nothing to work one out from.
   const carryTotal = !(entry.out && entry.in && entry.totalSource === 'block');
   if (carryTotal) base.durations = { total: entry.durations.total };
 
+  const device = entry.deviceId
+    ? ctx.logbook?.devices.find((d) => d.id === entry.deviceId)
+    : undefined;
   const form: Omit<FormState, 'editing'> = {
-    profile: profileFor(entry),
+    profile,
     base,
     date: entry.date,
     flightNumber: entry.flightNumber ?? '',
@@ -555,26 +672,29 @@ export function formFromEntry(
       ? (valueOn(frame.registrations, entry.date) ?? frame.registrations[0]?.value ?? '')
       : '',
     typeId: '',
-    from: entry.from ?? '',
-    to: entry.to ?? '',
+    device: device?.name ?? entry.deviceId?.replace(/^dev:/, '') ?? '',
+    deviceLevel: '',
+    deviceType: '',
+    from: isFlight ? (entry.from ?? '') : '',
+    to: isFlight ? (entry.to ?? '') : '',
     clockMode: defaults.clockMode,
-    times: clockInputsOf(entry, defaults.clockMode, { from: fromTz, to: toTz }),
-    seat: entry.seat ?? '',
-    pilotFlying: entry.pilotFlying === true,
+    times: isFlight ? clockInputsOf(entry, defaults.clockMode, { from: fromTz, to: toTz }) : {},
+    seat: isFlight ? (entry.seat ?? '') : '',
+    pilotFlying: isFlight && entry.pilotFlying === true,
     landings: null,
     approaches: entry.approaches.map((a) => ({
       type: a.type,
       runway: a.runway ?? '',
       airport: a.airport ?? '',
     })),
-    events: (entry.events ?? []).map((e) => ({ ...e })),
+    events: isFlight ? (entry.events ?? []).map((e) => ({ ...e })) : [],
     crew: entry.crew.map((c) => {
       const person = people.get(c.personId);
       return { name: person?.name ?? c.personId.replace(/^p:/, ''), role: c.role };
     }),
     durations: {},
     holds: entry.holds > 0 ? String(entry.holds) : '',
-    route: entry.route ?? '',
+    route: isFlight ? (entry.route ?? '') : '',
     remarks: entry.remarks ?? '',
   };
 
@@ -586,7 +706,7 @@ export function formFromEntry(
   const typed: FormState['durations'] = {};
   // A time that was the whole old total follows the total when that is worked out anew.
   const follows = new Set<DurationField>();
-  for (const f of PROFILES[form.profile].followTotal) {
+  for (const f of PROFILES[profile].followTotal) {
     if (f === 'seat') {
       if (entry.seat === 'PIC') follows.add('pic');
       if (entry.seat === 'SIC') follows.add('sic');
@@ -602,7 +722,7 @@ export function formFromEntry(
     const stored = entry.durations[field];
     if (derived ? derived.durations[field] === stored : stored === 0) continue;
     if (totalMoves && follows.has(field) && stored === entry.durations.total) continue;
-    if ((TYPED_DURATIONS as readonly string[]).includes(field)) {
+    if ((typedDurationsFor(profile) as readonly string[]).includes(field)) {
       typed[field as TypedDuration] = formatHM(stored);
     } else {
       hidden[field] = stored;
@@ -613,7 +733,9 @@ export function formFromEntry(
     nightTakeoffs: e.nightTakeoffs,
     ...e.landings,
   });
-  const landings = derived && same(counts(derived), counts(entry)) ? null : counts(entry);
+  // A simulator form shows no landings: any the session has stay in `base`.
+  const landings =
+    !isFlight || (derived && same(counts(derived), counts(entry))) ? null : counts(entry);
 
   const filled: Omit<FormState, 'editing'> = {
     ...form,
@@ -640,6 +762,7 @@ function checkEntry(
   adds: {
     newFrame?: Airframe;
     typeChange?: TypeChange & { airframeId: string };
+    newDevice?: TrainingDevice;
     newPeople: Person[];
   },
 ): Finding[] {
@@ -656,6 +779,7 @@ function checkEntry(
     airframes: adds.typeChange
       ? { [adds.typeChange.airframeId]: { configurations: adds.typeChange.configurations } }
       : {},
+    addedDevices: adds.newDevice ? { [adds.newDevice.id]: adds.newDevice } : {},
   });
   const book: Logbook = { ...withAircraft, people: [...withAircraft.people, ...adds.newPeople] };
   return validateEntry(entry, book, { airports: ctx.airports, disabled: COVERED_BY_DRAFT });
@@ -672,8 +796,10 @@ export function formFromDraft(
   const frame = f.airframeId
     ? ctx.logbook?.airframes.find((a) => a.id === f.airframeId)
     : undefined;
+  const device = f.deviceId ? ctx.logbook?.devices.find((d) => d.id === f.deviceId) : undefined;
   const people = new Map(ctx.logbook?.people.map((p) => [p.id, p]));
-  const job = employmentOn(ctx.employment, date);
+  const isFlight = PROFILES[draft.profile].kind === 'flight';
+  const job = isFlight ? employmentOn(ctx.employment, date) : undefined;
   const base: DraftFields = {};
   for (const key of ['id', 'rule', 'operatorId', 'createdAt', 'source', 'acknowledged'] as const) {
     if (f[key] !== undefined) (base as Record<string, unknown>)[key] = f[key];
@@ -686,11 +812,14 @@ export function formFromDraft(
     partner: f.marketingCarrier ?? '',
     tail: frame ? (valueOn(frame.registrations, date) ?? frame.registrations[0]?.value ?? '') : '',
     typeId: '',
+    device: device?.name ?? '',
+    deviceLevel: '',
+    deviceType: '',
     from: f.from ?? '',
     to: f.to ?? '',
     clockMode: defaults.clockMode,
     times: {},
-    seat: f.seat ?? job?.seat ?? '',
+    seat: isFlight ? (f.seat ?? job?.seat ?? '') : '',
     pilotFlying: false,
     landings: null,
     approaches: [],

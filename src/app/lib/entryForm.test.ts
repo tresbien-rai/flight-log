@@ -5,9 +5,11 @@ import { newDraft, nextLeg, returnTrip } from '@core/entries';
 import { makeAirframe, makeEntry, makeLogbook, makeType } from '@core/validation/testing';
 import {
   airframeForTail,
+  completeForm,
   evaluateForm,
   formFromDraft,
   formFromEntry,
+  hasForm,
   withBlockTotal,
   runwayOf,
   type FormContext,
@@ -439,5 +441,169 @@ describe('editing an entry', () => {
     const book: FormContext = { ...ctx, logbook: { ...logbook, entries: [leg] } };
     const { result } = finishedOf(formFromEntry(leg, book, { clockMode: 'utc' }), book);
     expect(result.problems).toEqual([]);
+  });
+});
+
+describe('simulator sessions', () => {
+  const withDevices = makeLogbook({
+    ...logbook,
+    devices: [{ id: 'dev:FFS-EX-100', name: 'FFS-EX-100', level: 'FFS', represents: 'CRJ-700' }],
+  });
+  const simCtx: FormContext = { ...ctx, logbook: withDevices };
+
+  function sim(overrides: Partial<FormState> = {}): FormState {
+    return {
+      ...formFromDraft(newDraft('simulator', '2026-06-30'), simCtx, { clockMode: 'utc' }),
+      device: 'ffs-ex-100',
+      durations: { simulator: '4:00', simulatedInstrument: '1.5' },
+      ...overrides,
+    };
+  }
+
+  it('makes a session on a known device, with no flight time and no rule from the job', () => {
+    const result = evaluateForm(
+      sim({
+        approaches: [{ type: 'ILS', runway: '34r', airport: '' }],
+        holds: '1',
+        crew: [{ name: 'Pat Example', role: 'instructor' }],
+        remarks: ' Recurrent ',
+      }),
+      simCtx,
+      ids,
+    );
+    expect(result.problems).toEqual([]);
+    expect(result.device?.id).toBe('dev:FFS-EX-100');
+    expect(result.finished.ok && result.finished.entry).toMatchObject({
+      kind: 'simulator',
+      date: '2026-06-30',
+      deviceId: 'dev:FFS-EX-100',
+      rule: 'other',
+      durations: { total: 0, simulator: 240, simulatedInstrument: 90, pic: 0 },
+      approaches: [{ type: 'ILS', runway: '34R' }],
+      holds: 1,
+      crew: [{ personId: 'p:example pat', role: 'instructor' }],
+      remarks: 'Recurrent',
+    });
+    const entry = result.finished.ok ? result.finished.entry : undefined;
+    expect(entry?.airframeId).toBeUndefined();
+    expect(entry?.operatorId).toBeUndefined();
+    expect(entry?.seat).toBeUndefined();
+  });
+
+  it('asks for the length, and keeps time within it', () => {
+    expect(evaluateForm(sim({ durations: {} }), simCtx, ids).problems.map((p) => p.field)).toEqual([
+      'simulator',
+    ]);
+    const over = evaluateForm(
+      sim({ durations: { simulator: '1:00', simulatedInstrument: '1:30' } }),
+      simCtx,
+      ids,
+    );
+    expect(over.problems.map((p) => p.field)).toEqual(['rule:component-exceeds-total']);
+  });
+
+  it('adds a device the book does not know, once its level is chosen', () => {
+    const unknown = evaluateForm(sim({ device: 'Redbird MX2' }), simCtx, ids);
+    expect(unknown.problems).toEqual([
+      { field: 'deviceLevel', message: 'Redbird MX2 is new: choose its level.' },
+    ]);
+    const added = evaluateForm(
+      sim({ device: 'Redbird MX2', deviceLevel: 'AATD', deviceType: 'C-172S' }),
+      simCtx,
+      ids,
+    );
+    expect(added.problems).toEqual([]);
+    expect(added.newDevice).toEqual({
+      id: 'dev:REDBIRD MX2',
+      name: 'Redbird MX2',
+      level: 'AATD',
+      represents: 'C-172S',
+    });
+    expect(added.finished.ok && added.finished.entry.deviceId).toBe('dev:REDBIRD MX2');
+    // The rules see the new device: no "not in the logbook" warning.
+    expect(added.findings).toEqual([]);
+  });
+
+  it('starts the next session on the same device with the same people', () => {
+    const last = makeEntry({
+      id: 's1',
+      kind: 'simulator',
+      airframeId: undefined,
+      deviceId: 'dev:FFS-EX-100',
+      crew: [{ personId: 'p:example pat', role: 'instructor' }],
+    });
+    expect(formFromDraft(nextLeg(last), simCtx, { clockMode: 'utc' })).toMatchObject({
+      profile: 'simulator',
+      device: 'FFS-EX-100',
+      seat: '',
+      crew: [{ name: 'Pat Example', role: 'instructor' }],
+    });
+  });
+
+  it('gives back an imported session unchanged, keeping what the form does not show', () => {
+    const imported = makeEntry({
+      id: 'ff:7',
+      kind: 'simulator',
+      date: '2024-03-11',
+      rule: '91',
+      airframeId: undefined,
+      deviceId: 'dev:FFS-EX-100',
+      from: 'KSLC',
+      totalSource: 'typed',
+      durations: {
+        ...makeEntry().durations,
+        total: 0,
+        pic: 0,
+        simulator: 240,
+        simulatedInstrument: 30,
+      },
+      dayTakeoffs: 3,
+      landings: { dayFullStop: 6, nightFullStop: 0, dayTouchAndGo: 0, nightTouchAndGo: 0 },
+      approaches: [{ type: 'ILS', runway: '16L', airport: 'KSLC', note: 'ILS RWY 16L' }],
+      source: { kind: 'import', batchId: 'foreflight' },
+    });
+    const book = makeLogbook({ ...withDevices, entries: [imported] });
+    const editCtx = { ...simCtx, logbook: book };
+    const state = formFromEntry(imported, editCtx, { clockMode: 'utc' });
+    expect(state).toMatchObject({
+      profile: 'simulator',
+      device: 'FFS-EX-100',
+      durations: { simulator: '4:00', simulatedInstrument: '0:30' },
+      landings: null,
+    });
+    const same = evaluateForm(state, editCtx, ids);
+    expect(same.problems).toEqual([]);
+    expect(same.unchanged).toBe(true);
+
+    const longer = evaluateForm(
+      { ...state, durations: { ...state.durations, simulator: '4:30' } },
+      editCtx,
+      ids,
+    );
+    expect(longer.unchanged).toBe(false);
+    expect(longer.finished.ok && longer.finished.entry).toMatchObject({
+      durations: { simulator: 270, simulatedInstrument: 30 },
+      dayTakeoffs: 3,
+      landings: { dayFullStop: 6 },
+      from: 'KSLC',
+      approaches: [{ type: 'ILS', runway: '16L', airport: 'KSLC', note: 'ILS RWY 16L' }],
+    });
+  });
+
+  it('fills in parts a draft kept before simulators lacks', () => {
+    const old = form();
+    const { device: _d, deviceLevel: _l, deviceType: _t, ...kept } = old;
+    void _d;
+    void _l;
+    void _t;
+    expect(completeForm(kept as FormState)).toEqual(old);
+  });
+
+  it('knows which entries have a form', () => {
+    const flight = makeEntry({ rule: '121' });
+    expect(hasForm(flight)).toBe(true);
+    expect(hasForm({ ...flight, rule: '91' })).toBe(false);
+    expect(hasForm({ ...flight, kind: 'simulator' })).toBe(true);
+    expect(hasForm({ ...flight, kind: 'ground', rule: '91' })).toBe(false);
   });
 });

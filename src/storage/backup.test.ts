@@ -42,6 +42,7 @@ const edits = {
   airframes: { 'af:N404GH': { notes: 'Club aircraft' } },
   devices: {},
   added: {},
+  addedDevices: {},
 };
 const pilot = { name: 'Pat Example', certificates: [], medical: { class: 'First' } };
 
@@ -155,6 +156,7 @@ describe('restoreBackup', () => {
       airframes: {},
       devices: {},
       added: {},
+      addedDevices: {},
     });
     expect(await target.loadProfileDoc('pilot')).toBeUndefined();
     expect(await target.loadProfileDoc('reportLayouts')).toBeUndefined();

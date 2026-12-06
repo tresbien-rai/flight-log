@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useLocation, useMatch, useNavigate } from 'react-router';
 import type { Entry, Logbook } from '@core/model';
-import { profileFor } from '@core/profiles';
 import { filterEntries, sortEntries } from '@core/query';
 import { deleteEntry, restoreEntry, type BookId } from '@storage/index';
 import { EntryDetail } from '../components/EntryDetail';
@@ -12,6 +11,7 @@ import { useFilterState } from '../hooks/useFilterState';
 import { useLogbookAnalysis } from '../hooks/useLogbookAnalysis';
 import { useMediaQuery, WIDE_QUERY } from '../hooks/useMediaQuery';
 import { BOOK_LABELS } from '../lib/books';
+import { hasForm } from '../lib/entryForm';
 import { isFiltered, toEntryFilter } from '../lib/filterState';
 import { buildLedgerItems, pageTotals } from '../lib/ledger';
 import { useStore } from '../store/StoreProvider';
@@ -220,14 +220,14 @@ function LogbookView({ logbook, bookId }: { logbook: Logbook; bookId: BookId }) 
 
   const selected = selectedId === undefined ? undefined : entryById.get(selectedId);
   const changesFor = (entry: Entry) => {
-    const editable = entry.kind === 'flight' && profileFor(entry) === 'airline';
+    const editable = hasForm(entry);
     return {
       onEdit: editable
         ? () => void navigate(`/log/${encodeURIComponent(entry.id)}/edit`)
         : undefined,
       cannotEdit: editable
         ? undefined
-        : 'Only airline legs can be edited so far. Simulator, GA and instruction entries get their own forms next.',
+        : 'Only airline legs and simulator sessions can be edited so far. GA, instruction and ground entries get their own forms next.',
       onDelete: () => deleteEntry(store, entry.id, new Date().toISOString()),
       onRestore: () => restoreEntry(store, entry.id, new Date().toISOString()),
     };
@@ -306,7 +306,7 @@ function LogbookView({ logbook, bookId }: { logbook: Logbook; bookId: BookId }) 
               sheet={sheet}
               prefs={prefs}
               onLogNext={
-                bookId === 'main'
+                bookId === 'main' && hasForm(selected)
                   ? (as) =>
                       void navigate(`/log/new?after=${encodeURIComponent(selected.id)}&as=${as}`)
                   : undefined

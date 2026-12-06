@@ -148,6 +148,7 @@ describe('aircraft screen', () => {
       airframes: {},
       devices: {},
       added: {},
+      addedDevices: {},
     });
 
     await user.click(within(after).getByRole('button', { name: 'Edit' }));
