@@ -7,6 +7,8 @@ import {
   airframeForTail,
   evaluateForm,
   formFromDraft,
+  formFromEntry,
+  withBlockTotal,
   runwayOf,
   type FormContext,
   type FormState,
@@ -304,5 +306,138 @@ describe('helpers', () => {
   it('find a tail by any registration it wore', () => {
     expect(airframeForTail(logbook, 'n700sk', '2026-06-30')?.id).toBe('af:N700SK');
     expect(airframeForTail(logbook, 'N999', '2026-06-30')).toBeUndefined();
+  });
+});
+
+describe('editing an entry', () => {
+  const editIds = { now: '2026-12-06T21:00Z', newId: 'unused' };
+  const finishedOf = (state: FormState, c: FormContext = ctx) => {
+    const result = evaluateForm(state, c, editIds);
+    if (!result.finished.ok) {
+      throw new Error(`not finished: ${result.problems.map((p) => p.message).join('; ')}`);
+    }
+    return { result, entry: result.finished.entry };
+  };
+
+  /** A leg as the form saves it. */
+  function typedLeg() {
+    const result = evaluateForm(
+      form({ crew: [{ name: 'Pat Example', role: 'SIC' }], remarks: 'Smooth' }),
+      ctx,
+      ids,
+    );
+    if (!result.finished.ok) throw new Error('not finished');
+    return result.finished.entry;
+  }
+
+  /** An imported leg with everything the form would read differently. */
+  const imported = makeEntry({
+    id: 'imp-1',
+    date: '2026-06-30',
+    rule: '121',
+    operatorId: 'SKW',
+    flightNumber: 'DL5123',
+    from: 'KSLC',
+    to: 'KLAX',
+    airframeId: 'af:N700SK',
+    out: '2026-07-01T00:30Z',
+    off: '2026-07-01T00:42Z',
+    on: '2026-07-01T02:08Z',
+    in: '2026-07-01T02:15Z',
+    totalSource: 'typed',
+    seat: 'PIC',
+    durations: { total: 105, pic: 105, crossCountry: 105, night: 30, dualReceived: 20 },
+    dayTakeoffs: 2,
+    landings: { dayFullStop: 1, dayTouchAndGo: 1 },
+    approaches: [{ type: 'ILS', runway: '24R', note: 'ILS OR LOC RWY 24R' }],
+    holds: 1,
+    goArounds: 1,
+    crew: [{ personId: 'p:example pat', role: 'SIC' }],
+    custom: { flag: true },
+    remarks: 'DL 5123 ',
+    source: { kind: 'import', batchId: 'logten' },
+    acknowledged: ['date-vs-out'],
+    createdAt: '2026-11-17T00:00Z',
+    updatedAt: '2026-11-17T00:00Z',
+  });
+
+  it('gives back a typed leg unchanged when nothing is touched', () => {
+    const leg = typedLeg();
+    const { result, entry } = finishedOf(formFromEntry(leg, ctx, { clockMode: 'utc' }));
+    expect(result.unchanged).toBe(true);
+    expect(entry).toEqual({ ...leg, updatedAt: editIds.now });
+  });
+
+  it('gives back an imported leg unchanged, in either clock mode', () => {
+    for (const clockMode of ['utc', 'local'] as const) {
+      const state = formFromEntry(imported, ctx, { clockMode });
+      const { result, entry } = finishedOf(state);
+      expect(result.unchanged).toBe(true);
+      expect(entry).toEqual({ ...imported, updatedAt: editIds.now });
+    }
+  });
+
+  it('types in only what differs from what the form works out', () => {
+    const state = formFromEntry(imported, ctx, { clockMode: 'utc' });
+    expect(state.durations).toEqual({ night: '0:30' });
+    // The imported total is typed; 50 NM cross-country is stored as 0 where the form would work
+    // out 1:45: both are kept as stored.
+    expect(state.base.durations).toEqual({ total: 105, dualReceived: 20, crossCountry50: 0 });
+    expect(state.landings).toMatchObject({ dayTakeoffs: 2, dayFullStop: 1, dayTouchAndGo: 1 });
+    expect(state.flightNumber).toBe('DL5123');
+    expect(state.times).toEqual({ out: '0030', off: '0042', on: '0208', in: '0215' });
+  });
+
+  it('changes only what was changed', () => {
+    const state = formFromEntry(imported, ctx, { clockMode: 'utc' });
+    const { result, entry } = finishedOf({ ...state, remarks: 'Gusty at LAX' });
+    expect(result.unchanged).toBe(false);
+    expect(entry).toEqual({ ...imported, remarks: 'Gusty at LAX', updatedAt: editIds.now });
+  });
+
+  it('works out the total again when the times change, and says so', () => {
+    const state = formFromEntry(imported, ctx, { clockMode: 'utc' });
+    const { result, entry } = finishedOf({ ...state, times: { ...state.times, in: '0225' } });
+    expect(entry.durations).toMatchObject({ total: 115, pic: 115, night: 30, dualReceived: 20 });
+    expect(entry.in).toBe('2026-07-01T02:25Z');
+    expect(entry.totalSource).toBe('block');
+    expect(result.notes.map((n) => n.message)).toContain('The total changes from 1:45 to 1:55.');
+  });
+
+  it('reads the flight number again once it is changed', () => {
+    const state = formFromEntry(imported, ctx, { clockMode: 'utc' });
+    const { entry } = finishedOf({ ...state, flightNumber: '5124', partner: 'DL' });
+    expect(entry).toMatchObject({ flightNumber: 'SKW5124', marketingCarrier: 'DL' });
+  });
+
+  it('keeps a typed total that disagrees with the block times until told to use them', () => {
+    const wrong = { ...imported, durations: { ...imported.durations, total: 1308, pic: 1308 } };
+    const state = formFromEntry(wrong, ctx, { clockMode: 'utc' });
+    const kept = finishedOf(state);
+    expect(kept.result.unchanged).toBe(true);
+    expect(kept.entry.durations).toMatchObject({ total: 1308, pic: 1308 });
+
+    const fixed = withBlockTotal(state);
+    if (!fixed) throw new Error('no typed total to replace');
+    const { result, entry } = finishedOf(fixed);
+    expect(entry.durations).toMatchObject({ total: 105, pic: 105, night: 30, dualReceived: 20 });
+    expect(entry.totalSource).toBe('block');
+    expect(result.unchanged).toBe(false);
+    expect(result.notes.map((n) => n.message)).toContain('The total changes from 21:48 to 1:45.');
+  });
+
+  it('works the total out from block times when the entry did', () => {
+    const leg = typedLeg();
+    expect(leg.totalSource).toBe('block');
+    const state = formFromEntry(leg, ctx, { clockMode: 'utc' });
+    expect(state.base.durations).toBeUndefined();
+    expect(withBlockTotal(state)).toBeUndefined();
+  });
+
+  it('checks the edit against the rest of the book without meeting itself', () => {
+    const leg = typedLeg();
+    const book: FormContext = { ...ctx, logbook: { ...logbook, entries: [leg] } };
+    const { result } = finishedOf(formFromEntry(leg, book, { clockMode: 'utc' }), book);
+    expect(result.problems).toEqual([]);
   });
 });

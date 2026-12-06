@@ -19,6 +19,8 @@ import {
 } from '@core/airlines';
 import type { AirportLookup } from '@core/airports';
 import {
+  clockInputsOf,
+  editBetween,
   finishDraft,
   resolveClock,
   type ClockInputs,
@@ -30,6 +32,7 @@ import {
 } from '@core/entries';
 import { nameKey, parseName } from '@core/importers';
 import {
+  DURATION_FIELDS,
   valueOn,
   type Airframe,
   type Approach,
@@ -42,8 +45,8 @@ import {
   type Person,
   type Seat,
 } from '@core/model';
-import type { ProfileId } from '@core/profiles';
-import { parseDuration } from '@core/time';
+import { PROFILES, profileFor, type ProfileId } from '@core/profiles';
+import { formatHM, parseDuration } from '@core/time';
 import { validateEntry, type Finding } from '@core/validation';
 
 /** Durations the pilot may type over what is worked out. */
@@ -78,8 +81,20 @@ export interface LandingCounts {
   nightTouchAndGo: number;
 }
 
+/**
+ * An existing entry being edited: the entry as stored, and the form as first filled from it.
+ * A part of the form left as it was keeps the entry's own values (see `KEPT`), so opening and
+ * saving an entry changes nothing.
+ */
+export interface Editing {
+  entry: Entry;
+  loaded: Omit<FormState, 'editing'>;
+}
+
 export interface FormState {
   profile: ProfileId;
+  /** Set when the form edits an existing entry rather than making a new one. */
+  editing?: Editing;
   /**
    * What the form does not show but the entry carries: the operator, the rule, an existing
    * entry's id and creation time when editing.
@@ -130,6 +145,8 @@ export interface FormEvaluation {
   notes: DraftProblem[];
   /** The rules' warnings and notes on the finished entry: shown, but saving is allowed. */
   findings: Finding[];
+  /** When editing: true while the entry would be saved exactly as it is stored. */
+  unchanged: boolean;
   airframe?: Airframe;
   /** A tail the book does not know yet, to add to the aircraft list on saving. */
   newAirframe?: Airframe;
@@ -261,8 +278,8 @@ export function evaluateForm(
   if (state.seat) fields.seat = state.seat;
   fields.pilotFlying = state.pilotFlying;
 
-  // Typed durations.
-  const durations: Partial<Record<DurationField, number>> = {};
+  // Typed durations, over those the form does not show (kept from an edited entry).
+  const durations: Partial<Record<DurationField, number>> = { ...state.base.durations };
   for (const field of TYPED_DURATIONS) {
     const text = state.durations[field];
     if (text === undefined || text.trim() === '') continue;
@@ -330,8 +347,64 @@ export function evaluateForm(
     return [{ personId, role: row.role }];
   });
 
+  // Editing: the parts of the form left as they were keep the entry's own values.
+  if (state.editing) {
+    const { entry, loaded } = state.editing;
+    // A total carried from the entry stands while its times do; new times give a new total.
+    const timesTouched = !(['times', 'clockMode', 'date', 'from', 'to'] as const).every((key) =>
+      same(state[key], loaded[key]),
+    );
+    if (timesTouched && fields.out && fields.in && fields.durations?.total !== undefined) {
+      const { total, ...rest } = fields.durations;
+      void total;
+      fields.durations = rest;
+      delete fields.totalSource;
+    }
+    for (const part of KEPT) {
+      if (!part.inputs.every((key) => same(state[key], loaded[key]))) continue;
+      const target = fields as Record<string, unknown>;
+      for (const key of part.keys) {
+        const value = entry[key];
+        if (value === undefined) delete target[key];
+        else target[key] = structuredClone(value);
+      }
+      for (let i = problems.length - 1; i >= 0; i--) {
+        if (part.problems(problems[i]!.field)) problems.splice(i, 1);
+      }
+      if (part.keys.includes('airframeId')) {
+        newFrame = undefined;
+        typeChange = undefined;
+      }
+      if (part.keys.includes('crew')) newPeople.length = 0;
+    }
+  }
+
   const draft: EntryDraft = { profile: state.profile, fields };
   const finished = finishDraft(draft, { airports: ctx.airports, now: ids.now, newId: ids.newId });
+  let unchanged = false;
+  if (state.editing && finished.ok) {
+    const { entry, loaded } = state.editing;
+    const out = finished.entry;
+    // What the form works out from untouched times stands as stored: the logbook date, and
+    // where the total came from (imports say `typed` even when the block times agree).
+    const timesKept = (['date', 'times', 'clockMode', 'from', 'to'] as const).every((key) =>
+      same(state[key], loaded[key]),
+    );
+    if (timesKept) out.date = entry.date;
+    if (out.durations.total === entry.durations.total) out.totalSource = entry.totalSource;
+    else {
+      finished.notes.push({
+        field: 'total',
+        message: `The total changes from ${formatHM(entry.durations.total)} to ${formatHM(out.durations.total)}.`,
+      });
+    }
+    out.createdAt = entry.createdAt;
+    unchanged =
+      editBetween(entry, out, ids.now) === undefined &&
+      newPeople.length === 0 &&
+      !newFrame &&
+      !typeChange;
+  }
   const all = [...problems, ...(finished.ok ? [] : finished.problems)];
   const findings =
     finished.ok && all.length === 0
@@ -346,6 +419,7 @@ export function evaluateForm(
     problems: all,
     notes: finished.notes,
     findings: findings.filter((f) => f.severity !== 'error'),
+    unchanged,
     newPeople,
   };
   if (airframe) evaluation.airframe = airframe;
@@ -353,6 +427,201 @@ export function evaluateForm(
   if (typeChange) evaluation.typeChange = typeChange;
   if (currentType) evaluation.currentType = currentType;
   return evaluation;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function withoutDurations(base: DraftFields): DraftFields {
+  const { durations, ...rest } = base;
+  void durations;
+  return rest;
+}
+
+/**
+ * An edit that takes the total from block times instead of the total the entry carries: for a
+ * typed total that disagrees with them. Undefined when there is no such total to replace.
+ */
+export function withBlockTotal(state: FormState): FormState | undefined {
+  const total = state.base.durations?.total;
+  if (total === undefined || !state.editing?.entry.out || !state.editing.entry.in) return undefined;
+  const { total: _t, ...durations } = state.base.durations ?? {};
+  void _t;
+  const base: DraftFields = { ...state.base, durations };
+  delete base.totalSource;
+  if (Object.keys(durations).length === 0) delete base.durations;
+  return { ...state, base };
+}
+
+/**
+ * The parts of the form that, left as they were when an entry was opened for editing, keep the
+ * entry's stored values rather than reading the form again. Reading them again can change an
+ * entry nobody touched: an imported flight number converted by the employer, an approach given
+ * the arrival airport, times rewritten, remarks trimmed. Durations and landings are not here:
+ * they follow the times and airports (`formFromEntry` types in what differs).
+ */
+const KEPT: readonly {
+  inputs: readonly (keyof Omit<FormState, 'editing'>)[];
+  keys: readonly (keyof Entry)[];
+  /** Problems this part's inputs can raise, dropped with them. */
+  problems: (field: string) => boolean;
+}[] = [
+  {
+    inputs: ['flightNumber', 'partner', 'date'],
+    keys: ['flightNumber', 'marketingCarrier'],
+    problems: (f) => f === 'flightNumber',
+  },
+  { inputs: ['tail', 'typeId', 'date'], keys: ['airframeId'], problems: (f) => f === 'typeId' },
+  { inputs: ['from', 'to'], keys: ['from', 'to'], problems: () => false },
+  {
+    inputs: ['times', 'clockMode', 'date', 'from', 'to'],
+    keys: ['out', 'off', 'on', 'in'],
+    problems: (f) => f === 'out' || f === 'off' || f === 'on' || f === 'in',
+  },
+  { inputs: ['seat'], keys: ['seat'], problems: () => false },
+  { inputs: ['pilotFlying'], keys: ['pilotFlying'], problems: () => false },
+  {
+    inputs: ['approaches', 'from', 'to'],
+    keys: ['approaches'],
+    problems: (f) => f.startsWith('approach-'),
+  },
+  { inputs: ['events'], keys: ['events'], problems: () => false },
+  { inputs: ['holds'], keys: ['holds'], problems: (f) => f === 'holds' },
+  { inputs: ['route'], keys: ['route'], problems: () => false },
+  { inputs: ['remarks'], keys: ['remarks'], problems: () => false },
+  { inputs: ['crew'], keys: ['crew'], problems: () => false },
+];
+
+/** Parts of an entry the form fills in itself; the rest is carried in `base`. */
+const FORM_KEYS = [
+  'kind',
+  'date',
+  'flightNumber',
+  'marketingCarrier',
+  'airframeId',
+  'from',
+  'to',
+  'out',
+  'off',
+  'on',
+  'in',
+  'seat',
+  'pilotFlying',
+  'durations',
+  'dayTakeoffs',
+  'nightTakeoffs',
+  'landings',
+  'approaches',
+  'events',
+  'holds',
+  'route',
+  'remarks',
+  'crew',
+] as const satisfies readonly (keyof Entry)[];
+
+/**
+ * The form for editing an entry of My logbook. Opened and saved untouched, it gives back the
+ * entry as stored. Durations and landings are typed in only where the stored value differs
+ * from what the form would work out, so that changing the times or airports still updates
+ * the rest; durations the form does not show (dual, solo, simulator) are carried as they are.
+ * The total is the exception: where block times exist it follows them, and the form says so
+ * when that changes it.
+ */
+export function formFromEntry(
+  entry: Entry,
+  ctx: FormContext,
+  defaults: { clockMode: ClockMode },
+): FormState {
+  const frame = entry.airframeId
+    ? ctx.logbook?.airframes.find((a) => a.id === entry.airframeId)
+    : undefined;
+  const people = new Map(ctx.logbook?.people.map((p) => [p.id, p]));
+  const fromTz = entry.from ? ctx.airports?.(entry.from)?.tz : undefined;
+  const toTz = entry.to ? ctx.airports?.(entry.to)?.tz : undefined;
+
+  const base = structuredClone(entry) as DraftFields;
+  for (const key of FORM_KEYS) delete base[key];
+  // The total stands as stored unless it was worked out from block times: imported totals are
+  // typed (and may be rounded), and an entry without times has nothing to work one out from.
+  const carryTotal = !(entry.out && entry.in && entry.totalSource === 'block');
+  if (carryTotal) base.durations = { total: entry.durations.total };
+
+  const form: Omit<FormState, 'editing'> = {
+    profile: profileFor(entry),
+    base,
+    date: entry.date,
+    flightNumber: entry.flightNumber ?? '',
+    partner: entry.marketingCarrier ?? '',
+    tail: frame
+      ? (valueOn(frame.registrations, entry.date) ?? frame.registrations[0]?.value ?? '')
+      : '',
+    typeId: '',
+    from: entry.from ?? '',
+    to: entry.to ?? '',
+    clockMode: defaults.clockMode,
+    times: clockInputsOf(entry, defaults.clockMode, { from: fromTz, to: toTz }),
+    seat: entry.seat ?? '',
+    pilotFlying: entry.pilotFlying === true,
+    landings: null,
+    approaches: entry.approaches.map((a) => ({
+      type: a.type,
+      runway: a.runway ?? '',
+      airport: a.airport ?? '',
+    })),
+    events: (entry.events ?? []).map((e) => ({ ...e })),
+    crew: entry.crew.map((c) => {
+      const person = people.get(c.personId);
+      return { name: person?.name ?? c.personId.replace(/^p:/, ''), role: c.role };
+    }),
+    durations: {},
+    holds: entry.holds > 0 ? String(entry.holds) : '',
+    route: entry.route ?? '',
+    remarks: entry.remarks ?? '',
+  };
+
+  // What the form would work out with nothing typed over it.
+  const blank: FormState = { ...form, editing: { entry, loaded: form } };
+  const worked = evaluateForm(blank, ctx, { now: entry.updatedAt, newId: entry.id }).finished;
+  const derived = worked.ok ? worked.entry : undefined;
+  const hidden: Partial<Record<DurationField, number>> = {};
+  const typed: FormState['durations'] = {};
+  // A time that was the whole old total follows the total when that is worked out anew.
+  const follows = new Set<DurationField>();
+  for (const f of PROFILES[form.profile].followTotal) {
+    if (f === 'seat') {
+      if (entry.seat === 'PIC') follows.add('pic');
+      if (entry.seat === 'SIC') follows.add('sic');
+    } else if (f === 'crossCountry') {
+      follows.add('crossCountry');
+      follows.add('crossCountry50');
+    } else follows.add(f);
+  }
+  const totalMoves = derived !== undefined && derived.durations.total !== entry.durations.total;
+  if (carryTotal) hidden.total = entry.durations.total;
+  for (const field of DURATION_FIELDS) {
+    if (field === 'total') continue;
+    const stored = entry.durations[field];
+    if (derived ? derived.durations[field] === stored : stored === 0) continue;
+    if (totalMoves && follows.has(field) && stored === entry.durations.total) continue;
+    if ((TYPED_DURATIONS as readonly string[]).includes(field)) {
+      typed[field as TypedDuration] = formatHM(stored);
+    } else {
+      hidden[field] = stored;
+    }
+  }
+  const counts = (e: Pick<Entry, 'dayTakeoffs' | 'nightTakeoffs' | 'landings'>) => ({
+    dayTakeoffs: e.dayTakeoffs,
+    nightTakeoffs: e.nightTakeoffs,
+    ...e.landings,
+  });
+  const landings = derived && same(counts(derived), counts(entry)) ? null : counts(entry);
+
+  const filled: Omit<FormState, 'editing'> = {
+    ...form,
+    base: Object.keys(hidden).length > 0 ? { ...base, durations: hidden } : withoutDurations(base),
+    durations: typed,
+    landings,
+  };
+  return { ...filled, editing: { entry, loaded: filled } };
 }
 
 /**

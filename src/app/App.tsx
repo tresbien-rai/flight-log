@@ -16,6 +16,7 @@ export function AppRoutes() {
       <Route element={<AppShell />}>
         <Route path="import" element={<ImportRoute />} />
         <Route path="log/new" element={<EntryFormRoute />} />
+        <Route path="log/:id/edit" element={<EntryFormRoute />} />
         <Route path="settings" element={<SettingsRoute />} />
         <Route path="report" element={<ReportRoute />} />
         {/* `/aircraft/<list>/<id>`: the id only selects a row. */}

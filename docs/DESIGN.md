@@ -1,6 +1,6 @@
 # Flight Log — Design Document
 
-Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9d are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
+Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9e are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
 
 ## 1. What this is
 
@@ -455,6 +455,15 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **Crew:** names are matched to people already in the logbook by their words in any order; new names become new people.
 - **Keeping work:** the unsaved entry is kept in the store a moment after each change and comes back when the app is reopened, with "Start over".
 
+**As built (milestone 9, step 9e): edit and delete.**
+
+- **Where:** entry detail in My logbook has **Edit** (`#/log/<id>/edit`) and, at the foot, **Delete…** with a confirmation in place. A deleted entry stays open in the detail, marked "Deleted", with **Bring it back** (`restoreEntry`); once closed it is gone from lists, totals and reports, like any tombstone. Other books (the two imports) cannot be changed here; they are fixed in the apps.
+- **Which entries:** editing uses the entry's profile (`profileFor`), and only the airline form exists, so for now only airline legs (Part 121 and 135 flights) can be edited; the detail says so for the rest. Any entry can be deleted. The other forms come with step 9f.
+- **Opened and saved untouched, an entry does not change** (`formFromEntry` in `src/app/lib/entryForm.ts`). Each part of the form left as it was keeps the entry's stored values rather than reading the form again: flight number (an unconverted imported `DL5123` stays as it is until the field is changed), aircraft, airports, times, seat, PF, approaches (with their notes), go-arounds, holds, route, remarks, crew. Durations and landings are typed into the form only where the stored value differs from what the form would work out, so a change of times or airports still updates the rest; a time that was the whole old total follows a new total. Durations the airline form does not show (dual, solo, 50 NM cross-country) are carried as stored. Save reads **No changes** until something changes. This is tested on every flight of the fixture exports (`entryForm.roundtrip.test.ts`).
+- **The total:** a total worked out from block times is worked out again. An imported total is typed (and may be rounded to a tenth), so it stands while the times do; changed times give a new total from them, and the form says "The total changes from … to …". Where a typed total disagrees with the block times, the form says so and offers **Use the block time** (the 21.8 h-for-a-2.3 h-leg case). `finishDraft` accepts a typed total when the entry says its total was typed.
+- **Checking:** as for a new entry (§6): errors keep Save off, warnings are listed. `validateEntry` replaces the entry with its edit, so it is not compared with itself.
+- **Saving:** `saveEntry`. A typed entry is rewritten; an imported one gets a correction holding only the changed fields, kept apart from the import so "Build my logbook" keeps it, and an edit that puts every field back removes the correction. The screen says which happened. Unsaved changes are kept apart from a new entry's draft (`entry.editDraft`), and come back only while the entry is as it was when they were made.
+
 Profiles are data, not code, so a new kind of flying (Part 135, a second airline) is a new profile, not a new screen. Night time and the day/night split of landings are computed from times and airport positions whenever those are known, and can be overridden.
 
 ---
@@ -473,7 +482,7 @@ interface Finding {
 }
 ```
 
-- **Error** — cannot be true. Blocks saving a new entry, and saving an edit to any entry (decided with the pilot 2026-12-06): the form shows the error and Save stays off until it is fixed, even when the error was already there and the edit is about something else. There is no override. Imported entries arrive with their errors; the import should point them out so they are fixed early, and until then they are shown in the logbook. The entry form does this for new entries (§5 "step 9d"); editing is step 9e.
+- **Error** — cannot be true. Blocks saving a new entry, and saving an edit to any entry (decided with the pilot 2026-12-06): the form shows the error and Save stays off until it is fixed, even when the error was already there and the edit is about something else. There is no override. Imported entries arrive with their errors; the import should point them out so they are fixed early, and until then they are shown in the logbook. The entry form does this for new entries and for edits (§5 "step 9d" and "step 9e").
 - **Warning** — unlikely. Saved, but listed until fixed or acknowledged.
 - **Note** — incomplete or worth a look.
 
@@ -686,7 +695,7 @@ interface DraftEntry {
 
 ## 11. Build order
 
-Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9d built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
+Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9e built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
 
 | #     | Milestone                                                     | What exists at the end                                                                            |
 | ----- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |

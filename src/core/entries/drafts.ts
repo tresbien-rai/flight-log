@@ -195,7 +195,14 @@ export function finishDraft(draft: EntryDraft, ctx: DraftContext): FinishedDraft
       derived.push('total');
     }
   } else if (isFlight && typed.total !== undefined) {
-    if (block !== undefined && block !== typed.total && profile.totalFrom === 'block') {
+    // A profile that takes its total from block times refuses a typed one that differs,
+    // unless the entry says its total was typed (an imported entry being edited).
+    if (
+      block !== undefined &&
+      block !== typed.total &&
+      profile.totalFrom === 'block' &&
+      f.totalSource !== 'typed'
+    ) {
       problems.push({
         field: 'total',
         message: `The total (${typed.total} min) differs from the block times (${block} min).`,

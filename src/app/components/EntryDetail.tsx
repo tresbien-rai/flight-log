@@ -2,7 +2,7 @@ import { CUSTOM_FIELDS } from '@core/importers';
 import { FlightNumberText } from './FlightNumberText';
 import type { DisplayPrefs } from '../lib/prefs';
 import { personName } from '../lib/names';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DURATION_FIELDS, type Approach, type DurationField, type Entry } from '@core/model';
 import type { LogbookIndex } from '@core/query';
 import type { Finding } from '@core/validation';
@@ -111,6 +111,7 @@ export function EntryDetail({
   sheet,
   prefs,
   onLogNext,
+  changes,
 }: {
   entry: Entry;
   index: LogbookIndex;
@@ -121,6 +122,16 @@ export function EntryDetail({
   prefs: DisplayPrefs;
   /** Offered for My logbook: start the next leg, or the leg back, from this one. */
   onLogNext?: (as: 'next' | 'return') => void;
+  /**
+   * Offered for My logbook: change, delete, or bring back a deleted entry. `onEdit` is absent
+   * for an entry no form can edit yet, and `cannotEdit` then says why.
+   */
+  changes?: {
+    onEdit?: () => void;
+    cannotEdit?: string;
+    onDelete: () => Promise<void>;
+    onRestore: () => Promise<void>;
+  };
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const crewName = (personId: string) => {
@@ -128,6 +139,27 @@ export function EntryDetail({
     return person ? personName(person, prefs.nameOrder) : personId;
   };
   const backRef = useRef<HTMLButtonElement>(null);
+  const deleted = entry.deletedAt !== undefined;
+  const canEdit = changes?.onEdit !== undefined && !deleted;
+  const canLogNext = onLogNext !== undefined && entry.kind === 'flight' && !deleted;
+  const [deleting, setDeleting] = useState<{ id: string; phase: 'asking' | 'working' }>();
+  const [failure, setFailure] = useState<{ id: string; message: string }>();
+  const asking = deleting?.id === entry.id ? deleting.phase : undefined;
+  const failed = failure?.id === entry.id ? failure.message : undefined;
+  const run = (work: () => Promise<void>) => {
+    setDeleting({ id: entry.id, phase: 'working' });
+    setFailure(undefined);
+    work().then(
+      () => setDeleting(undefined),
+      (error: unknown) => {
+        setDeleting(undefined);
+        setFailure({
+          id: entry.id,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      },
+    );
+  };
 
   // A new entry starts at the top; a newly opened sheet takes focus so Back is one keypress away.
   useEffect(() => {
@@ -188,14 +220,23 @@ export function EntryDetail({
             Close
           </button>
         )}
-        {onLogNext && entry.kind === 'flight' ? (
+        {canEdit || canLogNext ? (
           <span className="detail-bar-end actions">
-            <button type="button" className="btn" onClick={() => onLogNext('next')}>
-              Next leg
-            </button>
-            <button type="button" className="btn" onClick={() => onLogNext('return')}>
-              Return trip
-            </button>
+            {canEdit ? (
+              <button type="button" className="btn" onClick={changes?.onEdit}>
+                Edit
+              </button>
+            ) : null}
+            {canLogNext ? (
+              <>
+                <button type="button" className="btn" onClick={() => onLogNext?.('next')}>
+                  Next leg
+                </button>
+                <button type="button" className="btn" onClick={() => onLogNext?.('return')}>
+                  Return trip
+                </button>
+              </>
+            ) : null}
           </span>
         ) : null}
       </div>
@@ -211,6 +252,23 @@ export function EntryDetail({
               {entry.kind === 'flight' ? ` · ${RULE_NAMES[entry.rule]}` : ''}
             </p>
           </header>
+
+          {deleted && changes ? (
+            <div className="outcome outcome--warn detail-deleted" role="status">
+              <p className="outcome-title">Deleted</p>
+              <p>It no longer counts anywhere. You can bring it back while it is open here.</p>
+              <div className="actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={asking === 'working'}
+                  onClick={() => run(changes.onRestore)}
+                >
+                  Bring it back
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           {findings.length > 0 ? (
             <Section title={`Findings (${findings.length})`}>
@@ -352,6 +410,55 @@ export function EntryDetail({
             <Section title="Remarks">
               <p className="remarks">{entry.remarks}</p>
             </Section>
+          ) : null}
+
+          {changes && !deleted ? (
+            <Section title="Change this entry">
+              {changes.cannotEdit ? <p className="muted">{changes.cannotEdit}</p> : null}
+              {asking === undefined ? (
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={() => setDeleting({ id: entry.id, phase: 'asking' })}
+                  >
+                    Delete…
+                  </button>
+                </div>
+              ) : (
+                <div className="outcome outcome--warn" role="alert">
+                  <p>
+                    Delete this entry? It stops counting in totals and reports.
+                    {entry.source.kind === 'import'
+                      ? ' It stays in the exports; rebuilding My logbook keeps it deleted.'
+                      : ''}
+                  </p>
+                  <div className="actions">
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      disabled={asking === 'working'}
+                      onClick={() => run(changes.onDelete)}
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={asking === 'working'}
+                      onClick={() => setDeleting(undefined)}
+                    >
+                      Keep it
+                    </button>
+                  </div>
+                </div>
+              )}
+            </Section>
+          ) : null}
+          {failed ? (
+            <p role="alert" className="typed-error">
+              Not done: {failed}
+            </p>
           ) : null}
         </div>
       </div>
