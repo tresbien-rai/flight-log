@@ -120,7 +120,7 @@ export function EntryDetail({
   /** True when shown as a full-screen sheet rather than a side pane. */
   sheet: boolean;
   prefs: DisplayPrefs;
-  /** Offered for My logbook: start the next leg, or the leg back, from this one. */
+  /** Offered for My logbook: start the next leg (or session), or the leg back, from this one. */
   onLogNext?: (as: 'next' | 'return') => void;
   /**
    * Offered for My logbook: change, delete, or bring back a deleted entry. `onEdit` is absent
@@ -141,7 +141,7 @@ export function EntryDetail({
   const backRef = useRef<HTMLButtonElement>(null);
   const deleted = entry.deletedAt !== undefined;
   const canEdit = changes?.onEdit !== undefined && !deleted;
-  const canLogNext = onLogNext !== undefined && entry.kind === 'flight' && !deleted;
+  const canLogNext = onLogNext !== undefined && entry.kind !== 'ground' && !deleted;
   const [deleting, setDeleting] = useState<{ id: string; phase: 'asking' | 'working' }>();
   const [failure, setFailure] = useState<{ id: string; message: string }>();
   const asking = deleting?.id === entry.id ? deleting.phase : undefined;
@@ -227,7 +227,11 @@ export function EntryDetail({
                 Edit
               </button>
             ) : null}
-            {canLogNext ? (
+            {canLogNext && entry.kind === 'simulator' ? (
+              <button type="button" className="btn" onClick={() => onLogNext?.('next')}>
+                Next session
+              </button>
+            ) : canLogNext ? (
               <>
                 <button type="button" className="btn" onClick={() => onLogNext?.('next')}>
                   Next leg

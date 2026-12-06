@@ -166,3 +166,8 @@
   gap: 2px;
   min-width: 0;
 }
+
+/* The kind of entry, above the form. */
+.entry-profile {
+  margin-bottom: 16px;
+}

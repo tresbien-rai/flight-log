@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { applyAircraftEdits } from '@core/aircraft';
 import { makeAirframe, makeEntry, makeLogbook, makeType } from '@core/validation/testing';
 import { readMainBook } from '@storage/index';
 import { createMemoryStore } from '../test/memoryStore';
@@ -406,14 +407,153 @@ describe('editing an entry', () => {
     const store = await storeWith(makeEntry({ id: 'ga-1', rule: '91', airframeId: 'af:N700SK' }));
     await store.setSetting('app.selectedBook', 'main');
     renderApp(store, '/entry/ga-1');
-    expect(await screen.findByText(/Only airline legs can be edited so far/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Only airline legs and simulator sessions can be edited so far/),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete…' })).toBeInTheDocument();
+    // Nor a next leg: the GA form comes with step 9f3.
+    expect(screen.queryByRole('button', { name: 'Next leg' })).not.toBeInTheDocument();
   });
 
   it('says when an entry cannot be edited with this form yet', async () => {
     const store = await storeWith(makeEntry({ id: 'ga-1', rule: '91', airframeId: 'af:N700SK' }));
     renderApp(store, '/log/ga-1/edit');
-    expect(await screen.findByText(/Only airline legs can be edited so far/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Only airline legs and simulator sessions can be edited so far/),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('the simulator form', () => {
+  const SESSION = makeEntry({
+    id: 'ff:7',
+    kind: 'simulator',
+    date: '2024-03-11',
+    rule: '91',
+    airframeId: undefined,
+    deviceId: 'dev:FFS-EX-100',
+    totalSource: 'typed',
+    durations: { ...makeEntry().durations, total: 0, pic: 0, simulator: 240 },
+    dayTakeoffs: 3,
+    landings: { dayFullStop: 6, nightFullStop: 0, dayTouchAndGo: 0, nightTouchAndGo: 0 },
+    remarks: 'Recurrent',
+    source: { kind: 'import', batchId: 'foreflight' },
+  });
+
+  async function storeWithSim() {
+    const store = await storeWithFleet();
+    const book = await readMainBook(store);
+    await store.replaceBook(
+      'main',
+      {
+        ...book!,
+        devices: [
+          { id: 'dev:FFS-EX-100', name: 'FFS-EX-100', level: 'FFS', represents: 'CRJ-700' },
+        ],
+        entries: [SESSION],
+      },
+      { updatedAt: '2026-01-01T00:00:00Z', issues: [], notes: [] },
+    );
+    return store;
+  }
+
+  it('switches a new entry to a simulator session and saves it', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithSim();
+    renderApp(store, '/log/new');
+    expect(await screen.findByRole('heading', { name: 'New airline leg' })).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Simulator' }));
+    expect(screen.getByRole('heading', { name: 'New simulator session' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Flight' })).not.toBeInTheDocument();
+
+    const session = section('Session');
+    const date = within(session).getByLabelText('Date');
+    await user.clear(date);
+    await user.type(date, '2026-07-02');
+    await user.type(within(session).getByLabelText('Device'), 'ffs-ex-100');
+    expect(within(session).getByText('FFS · represents CRJ-700')).toBeInTheDocument();
+    await user.type(within(session).getByLabelText('Session length'), '4');
+    await user.type(within(section('Time logged')).getByLabelText('Simulated instrument'), '1:30');
+    await user.click(within(section('People')).getByRole('button', { name: '+ Instructor' }));
+    await user.type(screen.getByLabelText('Crew member 1 name'), 'Pat Example');
+    expect(screen.getByText('4:00 session')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved to My logbook')).toBeInTheDocument();
+    expect(screen.getByText(/FFS-EX-100 · 4:00/)).toBeInTheDocument();
+    const saved = (await readMainBook(store))?.entries.find((e) => e.id !== SESSION.id);
+    expect(saved).toMatchObject({
+      kind: 'simulator',
+      date: '2026-07-02',
+      deviceId: 'dev:FFS-EX-100',
+      durations: { total: 0, simulator: 240, simulatedInstrument: 90 },
+      crew: [{ personId: 'p:example pat', role: 'instructor' }],
+      source: { kind: 'manual' },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Another session' }));
+    expect(await screen.findByRole('heading', { name: 'Next session' })).toBeInTheDocument();
+    expect(within(section('Session')).getByLabelText('Device')).toHaveValue('FFS-EX-100');
+  });
+
+  it('adds a training device the book does not know', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithSim();
+    renderApp(store, '/log/new');
+    await user.click(await screen.findByRole('radio', { name: 'Simulator' }));
+    const session = section('Session');
+    await user.type(within(session).getByLabelText('Device'), 'Redbird MX2');
+    await user.type(within(session).getByLabelText('Session length'), '1.2');
+    expect(within(session).getByText(/added to your simulators when you save/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(
+      screen.getByText('Redbird MX2 is new: choose its level.', { selector: 'li' }),
+    ).toBeInTheDocument();
+    await user.selectOptions(within(session).getByLabelText('Level'), 'AATD');
+    await user.selectOptions(within(session).getByLabelText('Type it represents'), 'CRJ-700');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved to My logbook')).toBeInTheDocument();
+    expect((await store.loadAircraftEdits()).addedDevices).toEqual({
+      'dev:REDBIRD MX2': {
+        id: 'dev:REDBIRD MX2',
+        name: 'Redbird MX2',
+        level: 'AATD',
+        represents: 'CRJ-700',
+      },
+    });
+    const book = applyAircraftEdits((await readMainBook(store))!, await store.loadAircraftEdits());
+    expect(book.devices.map((d) => d.id)).toContain('dev:REDBIRD MX2');
+    expect(book.entries.find((e) => e.id !== 'ff:7')?.deviceId).toBe('dev:REDBIRD MX2');
+  });
+
+  it('edits an imported session, keeping what the form does not show', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithSim();
+    await store.setSetting('app.selectedBook', 'main');
+    renderApp(store, '/entry/ff%3A7');
+    expect(await screen.findByRole('button', { name: 'Next session' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Return trip' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+
+    expect(await screen.findByRole('heading', { name: 'Edit entry' })).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Kind of entry' })).not.toBeInTheDocument();
+    const session = section('Session');
+    expect(within(session).getByLabelText('Device')).toHaveValue('FFS-EX-100');
+    expect(within(session).getByLabelText('Session length')).toHaveValue('4:00');
+    expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
+
+    const length = within(session).getByLabelText('Session length');
+    await user.clear(length);
+    await user.type(length, '4:30');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+    const edited = (await readMainBook(store))?.entries.find((e) => e.id === SESSION.id);
+    expect(edited).toMatchObject({
+      durations: { simulator: 270 },
+      dayTakeoffs: 3,
+      landings: { dayFullStop: 6 },
+      remarks: 'Recurrent',
+    });
   });
 });

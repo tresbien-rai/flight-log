@@ -5,7 +5,9 @@ import { CATALOG } from './catalog';
 import {
   applyAircraftEdits,
   completeEdits,
+  deviceIdOf,
   newAirframe,
+  newDevice,
   NO_EDITS,
   parseConversionList,
   periodsFromChanges,
@@ -275,12 +277,42 @@ describe('simulators and added aircraft', () => {
     ]);
   });
 
+  it('adds a training device from the entry form, and applies it to an imported one later', () => {
+    const device = newDevice(' Redbird mx2 ', 'BATD', 'C-172S');
+    expect(device).toEqual({
+      id: 'dev:REDBIRD MX2',
+      name: 'Redbird mx2',
+      level: 'BATD',
+      represents: 'C-172S',
+    });
+    expect(deviceIdOf('redbird mx2 ')).toBe('dev:REDBIRD MX2');
+    const added = edits({ addedDevices: { [device.id]: device } });
+    expect(applyAircraftEdits(withDevices, added).devices.at(-1)).toEqual(device);
+
+    const later = makeLogbook({
+      ...withDevices,
+      devices: [...withDevices.devices, { id: device.id, name: 'REDBIRD MX2', level: 'AATD' }],
+    });
+    const folded = applyAircraftEdits(later, added).devices.filter((d) => d.id === device.id);
+    // The import's name stands; what the pilot entered about the device applies to it.
+    expect(folded).toEqual([
+      { id: device.id, name: 'REDBIRD MX2', level: 'BATD', represents: 'C-172S' },
+    ]);
+    // An edit made on the Aircraft screen wins over what the form entered.
+    const edited = applyAircraftEdits(
+      later,
+      edits({ addedDevices: { [device.id]: device }, devices: { [device.id]: { level: 'FTD' } } }),
+    );
+    expect(edited.devices.find((d) => d.id === device.id)?.level).toBe('FTD');
+  });
+
   it('fills in parts an older stored copy lacks', () => {
     expect(completeEdits({ types: { X: { make: 'Y' } } })).toEqual({
       types: { X: { make: 'Y' } },
       airframes: {},
       devices: {},
       added: {},
+      addedDevices: {},
     });
     expect(completeEdits(undefined)).toEqual(NO_EDITS);
   });

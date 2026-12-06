@@ -1,6 +1,6 @@
 # Flight Log — Design Document
 
-Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9e are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
+Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9e and 9f1 (the simulator form) are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
 
 ## 1. What this is
 
@@ -435,7 +435,7 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **Typed entries** (`source.kind: 'manual'`) are written straight into My logbook (`saveEntry` in `src/storage/entries.ts`, through the store's `putInBook`, which creates the book on a device that has none). **Imported entries** are never changed in place: an edit becomes a correction (`entryEdits` in the store, announced like aircraft edits), measured against the entry as imported; undoing every change removes the correction. Deleting leaves a tombstone (`deletedAt`), or for an imported entry a correction that sets it, and can be undone.
 - **Reading My logbook** applies aircraft edits, then corrections (`useBook`, `readMainBook`). A correction whose flight has gone from the exports is reported, not dropped.
 - **"Build my logbook"** replaces only the entries that came from the exports. Typed entries stay, with the people and aircraft they name; corrections still apply. The audit screen says so.
-- **Backup version 2** carries the corrections and the new documents (`employment`, `airlines`, `profileSettings`); a version 1 file is migrated on reading (`fixtures/backup/v1.json` and `v2.json` are both tested). The restore confirmation counts typed flights and corrections.
+- **Backup version 2** carries the corrections and the new documents (`employment`, `airlines`, `profileSettings`), and since step 9f1 the training devices added from the entry form (`aircraftEdits.addedDevices`, filled in as empty when a file lacks it); a version 1 file is migrated on reading (`fixtures/backup/v1.json` and `v2.json` are both tested). The restore confirmation counts typed flights and corrections.
 - **Drive pruning:** after an upload that keeps a dated copy, copies older than 60 days are moved to Drive's trash, except the first of each month (`backupsToPrune`). Files with other names in the folder are never touched; a failure to prune does not fail the sync.
 
 **As built (milestone 9, step 9c): Settings.**
@@ -458,7 +458,7 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 **As built (milestone 9, step 9e): edit and delete.**
 
 - **Where:** entry detail in My logbook has **Edit** (`#/log/<id>/edit`) and, at the foot, **Delete…** with a confirmation in place. A deleted entry stays open in the detail, marked "Deleted", with **Bring it back** (`restoreEntry`); once closed it is gone from lists, totals and reports, like any tombstone. Other books (the two imports) cannot be changed here; they are fixed in the apps.
-- **Which entries:** editing uses the entry's profile (`profileFor`), and only the airline form exists, so for now only airline legs (Part 121 and 135 flights) can be edited; the detail says so for the rest. Any entry can be deleted. The other forms come with step 9f.
+- **Which entries:** editing uses the entry's profile (`profileFor`). The airline and simulator forms exist (step 9f1), so for now airline legs (Part 121 and 135 flights) and simulator sessions can be edited (`hasForm`); the detail says so for the rest, and offers no Next leg for them either. Any entry can be deleted. The other forms come with the rest of step 9f.
 - **Opened and saved untouched, an entry does not change** (`formFromEntry` in `src/app/lib/entryForm.ts`). Each part of the form left as it was keeps the entry's stored values rather than reading the form again: flight number (an unconverted imported `DL5123` stays as it is until the field is changed), aircraft, airports, times, seat, PF, approaches (with their notes), go-arounds, holds, route, remarks, crew. Durations and landings are typed into the form only where the stored value differs from what the form would work out, so a change of times or airports still updates the rest; a time that was the whole old total follows a new total. Durations the airline form does not show (dual, solo, 50 NM cross-country) are carried as stored. Save reads **No changes** until something changes. This is tested on every flight of the fixture exports (`entryForm.roundtrip.test.ts`).
 - **The total:** a total worked out from block times is worked out again. An imported total is typed (and may be rounded to a tenth), so it stands while the times do; changed times give a new total from them, and the form says "The total changes from … to …". Where a typed total disagrees with the block times, the form says so and offers **Use the block time** (the 21.8 h-for-a-2.3 h-leg case). `finishDraft` accepts a typed total when the entry says its total was typed.
 - **Checking:** as for a new entry (§6): errors keep Save off, warnings are listed. `validateEntry` replaces the entry with its edit, so it is not compared with itself.
@@ -471,6 +471,15 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **No lesson type.** The instruction profile drops it; what was taught goes in the remarks.
 - **A new training device is added from the form**, the same way as a new tail: a device the book does not know is added to the Aircraft screen's simulators (with its level and the type it represents) through the aircraft edits, so it survives a rebuild.
 - **One slice each.** The forms are built one at a time, each its own pull request: simulator, then ground training, then GA (with hobbs and tach), then instruction given.
+
+**As built (milestone 9, step 9f1): the simulator form.**
+
+- **The profile switch** sits under the title of a new entry: **Airline leg** or **Simulator** for now (`FORM_PROFILES` in `src/app/lib/entryForm.ts`), with GA, instruction and ground added as their forms arrive. A new entry starts as an airline leg (GA, the other start the design calls for, has no form yet). Switching keeps the date and starts the rest afresh. Next leg, Return trip and editing show no switch: the entry's profile stands.
+- **Session:** date, device and session length; then approaches (an airport only where one is typed) and holds; people (an instructor; other pilots when switched on in Settings); simulated instrument and dual received; remarks. The session has no flight time (`total` 0) and no rule from the job: a new one is `other`, an imported one keeps what the import gave.
+- **Devices:** the device is typed by name and matched to the book's simulators in any case; its level and the type it represents are shown beside it. A name the book does not know asks for its level (and, optionally, the type it represents), and the device is added on saving through the aircraft edits (`addedDevices`, `newDevice`); if a later import brings a device with the same name, the imported one is kept and what was entered applies to it as an edit.
+- **Checking:** the session length is required; the rules check simulated instrument and dual received against it (`component-exceeds-total`), with any new device in place.
+- **Editing an imported session** keeps what the form does not show as it was: airports, landings logged in a full flight simulator, approach notes (`SIMULATOR_KEYS`). The fixture sessions are in the round-trip test.
+- **After saving:** **Another session** starts the next one on the same device with the same people; the detail of a session offers **Next session** (no return trip).
 
 **Fields (decided with the pilot, 2026-12-06).** The pilot's custom columns were stand-ins for fields the old apps lacked or had natively:
 
@@ -720,7 +729,7 @@ interface DraftEntry {
 
 ## 11. Build order
 
-Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9e built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
+Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9e and 9f1 built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
 
 | #     | Milestone                                                                                                    | What exists at the end                                                                            |
 | ----- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |

@@ -195,7 +195,8 @@ export function summarizeBackup(contents: BackupContents): BackupSummary {
       Object.keys(edits.types).length +
       Object.keys(edits.airframes).length +
       Object.keys(edits.devices).length +
-      Object.keys(edits.added).length,
+      Object.keys(edits.added).length +
+      Object.keys(edits.addedDevices).length,
     documents: Object.keys(contents.documents).sort(),
   };
 }
