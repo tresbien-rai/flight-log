@@ -473,7 +473,7 @@ interface Finding {
 }
 ```
 
-- **Error** — cannot be true. Blocks saving a new entry; on imported entries it is shown and must be fixed or explicitly overridden. The entry form does this (decided with the pilot 2026-12-06; §5 "step 9d").
+- **Error** — cannot be true. Blocks saving a new entry, and saving an edit to any entry (decided with the pilot 2026-12-06): the form shows the error and Save stays off until it is fixed, even when the error was already there and the edit is about something else. There is no override. Imported entries arrive with their errors; the import should point them out so they are fixed early, and until then they are shown in the logbook. The entry form does this for new entries (§5 "step 9d"); editing is step 9e.
 - **Warning** — unlikely. Saved, but listed until fixed or acknowledged.
 - **Note** — incomplete or worth a look.
 

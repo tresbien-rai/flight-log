@@ -328,9 +328,9 @@ The form runs the validation rules before saving (`validateEntry`; decided with 
 
 **9e. Edit and delete** — **next**: any entry in My logbook, from entry detail. `validateEntry`
 already replaces an entry with the same id, so an edit is checked against the rest of the book.
-To settle with the pilot: an imported entry that already breaks an error rule cannot be saved
-after an unrelated edit until that is fixed. DESIGN §6 allows an explicit override for imported
-entries, which is not built.
+Decided with the pilot (2026-12-06): an entry that breaks an error rule cannot be saved after
+any edit, even an unrelated one, until the error is fixed; the form shows the error, as it does
+for a new entry. There is no override (DESIGN §6).
 
 **9f. The other profiles:** simulator, GA (with optional hobbs and tach), instruction given.
 
@@ -338,7 +338,10 @@ entries, which is not built.
 flight typed here that later arrives in an export (while logging in parallel), and link
 rather than duplicate.
 
-**Small additions alongside:** a sync indicator in the header.
+**Small additions alongside:** a sync indicator in the header; a nudge after an import (and
+after "Build my logbook") that counts the entries with validation errors and opens the logbook on
+them. Today the import screen lists only file issues and conversion notes, and errors show only
+as ledger markers and under "With findings", which has no errors-only setting.
 
 **Not in milestone 9:** digital signatures (DESIGN §12.3), SkedPlus schedule import (§12.2),
 phones and merging two devices.
