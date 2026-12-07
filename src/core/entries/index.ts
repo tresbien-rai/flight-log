@@ -23,3 +23,4 @@ export {
 export type { ClockInputs, ClockKey, ClockMode, ClockView, ClockZones } from './clockInput';
 export { formatMeter, parseMeter, previousMeters } from './meters';
 export type { PreviousMeters } from './meters';
+export { linkTypedToImported } from './links';

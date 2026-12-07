@@ -187,6 +187,42 @@ describe('writeMainBook', () => {
     // The source files and books are untouched.
     expect((await store.loadBook('logten'))!.entries.length).toBe(outcome.audit.a.records.length);
   });
+
+  it('counts a flight typed here and also exported once: as typed, linked to the import', async () => {
+    const store = await bothImported();
+    const outcome = await loadAudit(store);
+    if (!outcome.ok) throw new Error('expected an audit');
+    await writeMainBook(store, outcome.audit, { now: () => NOW });
+    const main = (await store.loadBook('main'))!;
+    const exported = main.entries.find((e) => e.kind === 'flight' && e.durations.total > 6)!;
+    const mine = {
+      ...exported,
+      id: 'm-typed',
+      source: { kind: 'manual' as const },
+      durations: { ...exported.durations, total: exported.durations.total + 6 },
+    };
+    await store.putInBook('main', { entries: [mine] }, NOW);
+
+    const info = await writeMainBook(store, outcome.audit, { now: () => LATER });
+    let rebuilt = (await store.loadBook('main'))!;
+    expect(rebuilt.entries.some((e) => e.id === exported.id)).toBe(false);
+    expect(rebuilt.entries.find((e) => e.id === 'm-typed')).toMatchObject({
+      linkedImportId: exported.id,
+      durations: { total: mine.durations.total },
+    });
+    expect(info.entryCount).toBe(main.entries.length);
+    expect(info.notes.map((n) => n.code)).toEqual(
+      expect.arrayContaining(['linked-typed', 'linked-differs']),
+    );
+
+    // Deleting the typed entry lets the exported one back in on the next build.
+    const typedNow = rebuilt.entries.find((e) => e.id === 'm-typed')!;
+    await store.putInBook('main', { entries: [{ ...typedNow, deletedAt: LATER }] }, LATER);
+    await writeMainBook(store, outcome.audit, { now: () => LATER });
+    rebuilt = (await store.loadBook('main'))!;
+    expect(rebuilt.entries.some((e) => e.id === exported.id)).toBe(true);
+    expect(rebuilt.entries.find((e) => e.id === 'm-typed')?.linkedImportId).toBeUndefined();
+  });
 });
 
 describe('aircraft edits', () => {

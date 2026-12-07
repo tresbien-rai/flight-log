@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9f done (all five forms; 9f4 was the instruction form). Next: 9g, the importer.
+Last updated: milestone 9, step 9g done (flight numbers and parallel logging on import). Next: 9h, built-in fields.
 
 ## State
 
@@ -18,7 +18,7 @@ Last updated: milestone 9, step 9f done (all five forms; 9f4 was the instruction
 | 6 Aircraft management       | done                                |
 | 7 Experience report         | done                                |
 | 8 Drive sync + backups      | done (merge of two devices after 9) |
-| 9 Manual entry              | in progress: 9a–9f done, 9g next    |
+| 9 Manual entry              | in progress: 9a–9g done, 9h next    |
 | 10 Export to the apps       | not started (see DESIGN §11)        |
 
 - **Branch:** `main` exists and is what Railway deploys. Work happens on a branch and reaches
@@ -146,8 +146,11 @@ Core:
   person (7 people in the real exports) are still separate people and show as crew differences.
 - No export to the apps (DESIGN §9, milestone 10). The backup file is the JSON export.
 - Flight numbers are not parsed out of ForeFlight comments; they show up as longer remarks.
-  Imported marketing numbers are not yet converted to operating numbers either
-  (`convertFlightNumber` exists; wiring it into import is 9g).
+  Imported marketing numbers are converted only in My logbook, on "Build my logbook" (9g); the
+  imported books keep them as exported.
+- A typed flight whose date, aircraft, airports or out time differ too much from its exported
+  copy is not recognised, and counts twice until one is deleted (the duplicate-entry rule may
+  flag it when the out times agree).
 - Custom field definitions (`CUSTOM_FIELDS`, beside the column mappings in
   `src/core/importers/presets.ts`) are this pilot's, hard-coded like the mappings.
 - `npm audit` reports vulnerabilities in dev dependencies; not triaged.
@@ -360,11 +363,12 @@ entries and for editing:
   custom durations on import and as built-in report columns; Airline leg / GA / Instruction
   switch while editing. Every entry can now be edited.
 
-**9g. Importer** — **next**: convert marketing flight numbers in imports by employment; recognise a
-flight typed here that later arrives in an export (while logging in parallel), and link
-rather than duplicate.
+**9g. Importer** — **done**; DESIGN §5 "step 9g". On "Build my logbook": marketing flight
+numbers converted by employment (airline flights only); a flight typed here that also arrives
+in an export is linked to it (`linkedImportId`), counted once as typed, the exported copy left
+out; the build's notes show under My logbook on the Audit screen.
 
-**9h. Built-in fields** (DESIGN §5, "Fields"): passenger count (on the airline form by default),
+**9h. Built-in fields** — **next** (DESIGN §5, "Fields"): passenger count (on the airline form by default),
 the flag with a logbook filter, and event marks (flight review, IPC, checkride) as toggles for
 filtering and searching; the importers move passenger count and flag out of `custom`.
 

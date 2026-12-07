@@ -8,6 +8,7 @@ export {
   partnersOf,
 } from './airlines';
 export type { AirlineDirectory } from './airlines';
+export { convertEntryFlightNumbers } from './convertEntries';
 export {
   convertFlightNumber,
   displayFlightNumber,

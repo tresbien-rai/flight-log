@@ -1,6 +1,6 @@
 # Flight Log — Design Document
 
-Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9e and 9f (the simulator, ground, GA and instruction forms) are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
+Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9e, 9f (the simulator, ground, GA and instruction forms) and 9g (flight numbers and parallel logging on import) are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
 
 ## 1. What this is
 
@@ -518,6 +518,14 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **Entry detail** lists the levels under Time.
 - The fixture instruction flights go through the instruction form in the round-trip test.
 
+**As built (milestone 9, step 9g): flight numbers and parallel logging, on "Build my logbook".**
+
+- **Marketing flight numbers are converted** by the employer on each flight's date (`convertEntryFlightNumbers` in `src/core/airlines`, using `convertFlightNumber`): `DL5123` flown at SkyWest becomes `SKW5123` marketed by DL, and bare digits become the employer's own number. Only airline flights (Part 121 or 135) are converted, so a number on a GA flight is never read as an airline's. The two imported books stay as exported; only My logbook is converted, so the audit compares the exports as they are.
+- **A flight typed here and also in an export counts once, as typed** (decided in this step; DESIGN "Switching over"). The pilot is moving to this app, so what was typed here (from ACARS, at the time) stands, and the exported copy is left out of My logbook. The typed entry records the import it stands for (`Entry.linkedImportId`), so later builds keep the pair whatever is changed on either side.
+- **Same flight:** same kind and date; for a flight, the same aircraft (when both name one) and airports, and out times within 5 minutes, or, without out times on both, totals within 6 minutes; for a simulator session, the same device and a session length within 6 minutes; for ground training, the length (`linkTypedToImported` in `src/core/entries/links.ts`). Pairs are one to one, the closest first.
+- **Deleting** the typed entry lets the exported one back in on the next build (the detail's delete confirmation says so).
+- **What the build says:** how many flight numbers were converted, how many typed entries were linked, and each linked flight whose total differs between the two, under My logbook on the Audit screen. The detail of a linked entry says it is also in an export.
+
 Passenger count, the flag and event marks are a slice of their own after the four forms (`docs/HANDOFF.md`, step 9h); the importers then move the values out of `custom`.
 
 **Later, for when the app is used by others** (recorded 2026-12-06, not scheduled):
@@ -758,7 +766,7 @@ interface DraftEntry {
 
 ## 11. Build order
 
-Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9f built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
+Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9g built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
 
 | #     | Milestone                                                                                                    | What exists at the end                                                                            |
 | ----- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
