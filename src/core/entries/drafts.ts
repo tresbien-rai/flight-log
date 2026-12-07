@@ -184,8 +184,11 @@ export function finishDraft(draft: EntryDraft, ctx: DraftContext): FinishedDraft
   let totalSource = f.totalSource ?? 'typed';
   const block = blockMinutes(clock);
   const hobbs = hobbsMinutes(f.hobbsOut, f.hobbsIn);
+  // Block times come first where the profile takes its total from them (airline); otherwise
+  // the hobbs meter does (GA), and block times only where there is no hobbs.
+  const hobbsFirst = profile.totalFrom !== 'block';
   if (isFlight && typed.total === undefined) {
-    if (block !== undefined) {
+    if (block !== undefined && !(hobbsFirst && hobbs !== undefined)) {
       durations.total = block;
       totalSource = 'block';
       derived.push('total');
@@ -195,6 +198,17 @@ export function finishDraft(draft: EntryDraft, ctx: DraftContext): FinishedDraft
       derived.push('total');
     }
   } else if (isFlight && typed.total !== undefined) {
+    // A typed total cannot disagree with the hobbs meter (DESIGN §4.2), unless the entry says
+    // its total was typed (an imported entry being edited).
+    if (hobbs !== undefined && hobbs !== typed.total && f.totalSource !== 'typed') {
+      problems.push({
+        field: 'total',
+        message: `The total (${typed.total} min) differs from the hobbs readings (${hobbs} min).`,
+      });
+    }
+    if (hobbs !== undefined && hobbs === typed.total && block !== typed.total) {
+      totalSource = 'hobbs';
+    }
     // A profile that takes its total from block times refuses a typed one that differs,
     // unless the entry says its total was typed (an imported entry being edited).
     if (

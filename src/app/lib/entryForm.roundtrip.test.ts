@@ -37,40 +37,59 @@ describe('editing an imported entry untouched', () => {
     let checked = 0;
     let sessions = 0;
     let grounds = 0;
+    let gaFlights = 0;
     for (const [source, file, text] of FILES) {
       const imported = source === 'logten' ? importLogTen(text) : importForeFlight(text);
       const converted = toLogbook(imported, { airports }).logbook;
-      // The fixtures are GA flying. As Part 121 every flight takes the airline form, which
-      // tries the form on every shape of imported entry, with and without clock times.
-      const logbook = {
+      // The fixtures are GA flying: once with their own rules, on the GA form, and once as
+      // Part 121, where every flight takes the airline form. Between them, each form meets
+      // every shape of imported entry, with and without clock times and meter readings.
+      const asAirline = {
         ...converted,
         entries: converted.entries.map((e) =>
           e.kind === 'flight' && e.durations.dualGiven === 0 ? { ...e, rule: '121' as const } : e,
         ),
       };
-      const ctx: FormContext = { airports, logbook, employment: [], airlines: airlineDirectory() };
-      // An entry with no time at all cannot be saved until it has some (or is deleted).
-      const legs = logbook.entries.filter((e) => hasForm(e) && LENGTH[e.kind](e) > 0);
-      sessions += legs.filter((e) => e.kind === 'simulator').length;
-      grounds += legs.filter((e) => e.kind === 'ground').length;
-      checked += legs.length;
-      for (const leg of legs) {
-        for (const clockMode of ['utc', 'local'] as const) {
-          const result = evaluateForm(formFromEntry(leg, ctx, { clockMode }), ctx, {
-            now: '2026-12-06T21:00Z',
-            newId: 'unused',
-          });
-          if (result.finished.ok && result.unchanged) continue;
-          const what = result.finished.ok
-            ? JSON.stringify(editBetween(leg, result.finished.entry, 'x')?.changes)
-            : result.problems.map((p) => p.message).join('; ');
-          changed.push(`${file} ${leg.date} ${leg.from}-${leg.to} (${clockMode}): ${what}`);
+      for (const [form, logbook] of [
+        ['ga', converted],
+        ['airline', asAirline],
+      ] as const) {
+        const ctx: FormContext = {
+          airports,
+          logbook,
+          employment: [],
+          airlines: airlineDirectory(),
+        };
+        // An entry with no time at all cannot be saved until it has some (or is deleted).
+        // Sessions are the same either way: they are tried once.
+        const legs = logbook.entries.filter(
+          (e) => hasForm(e) && LENGTH[e.kind](e) > 0 && (form === 'ga' || e.kind === 'flight'),
+        );
+        sessions += legs.filter((e) => e.kind === 'simulator').length;
+        grounds += legs.filter((e) => e.kind === 'ground').length;
+        if (form === 'ga') gaFlights += legs.filter((e) => e.kind === 'flight').length;
+        checked += legs.length;
+        for (const leg of legs) {
+          for (const clockMode of ['utc', 'local'] as const) {
+            const result = evaluateForm(formFromEntry(leg, ctx, { clockMode }), ctx, {
+              now: '2026-12-06T21:00Z',
+              newId: 'unused',
+            });
+            if (result.finished.ok && result.unchanged) continue;
+            const what = result.finished.ok
+              ? JSON.stringify(editBetween(leg, result.finished.entry, 'x')?.changes)
+              : result.problems.map((p) => p.message).join('; ');
+            changed.push(
+              `${form} ${file} ${leg.date} ${leg.from}-${leg.to} (${clockMode}): ${what}`,
+            );
+          }
         }
       }
     }
     expect(checked).toBeGreaterThan(5);
     expect(sessions).toBe(5);
     expect(grounds).toBe(3);
+    expect(gaFlights).toBeGreaterThan(5);
     expect(changed).toEqual([]);
   });
 });

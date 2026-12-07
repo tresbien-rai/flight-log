@@ -404,27 +404,37 @@ describe('editing an entry', () => {
   });
 
   it('offers no Edit for an entry no form can edit yet, and says why', async () => {
-    const store = await storeWith(makeEntry({ id: 'ga-1', rule: '91', airframeId: 'af:N700SK' }));
+    const store = await storeWith(
+      makeEntry({
+        id: 'ga-1',
+        rule: '91',
+        airframeId: 'af:N700SK',
+        durations: { ...makeEntry().durations, dualGiven: 60 },
+      }),
+    );
     await store.setSetting('app.selectedBook', 'main');
     renderApp(store, '/entry/ga-1');
     expect(
-      await screen.findByText(
-        /Only airline legs, simulator sessions and ground sessions can be edited so far/,
-      ),
+      await screen.findByText(/Flights where you gave instruction cannot be edited yet/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete…' })).toBeInTheDocument();
-    // Nor a next leg: the GA form comes with step 9f3.
+    // Nor a next leg: the instruction form comes with step 9f4.
     expect(screen.queryByRole('button', { name: 'Next leg' })).not.toBeInTheDocument();
   });
 
   it('says when an entry cannot be edited with this form yet', async () => {
-    const store = await storeWith(makeEntry({ id: 'ga-1', rule: '91', airframeId: 'af:N700SK' }));
+    const store = await storeWith(
+      makeEntry({
+        id: 'ga-1',
+        rule: '91',
+        airframeId: 'af:N700SK',
+        durations: { ...makeEntry().durations, dualGiven: 60 },
+      }),
+    );
     renderApp(store, '/log/ga-1/edit');
     expect(
-      await screen.findByText(
-        /Only airline legs, simulator sessions and ground sessions can be edited so far/,
-      ),
+      await screen.findByText(/Flights where you gave instruction cannot be edited yet/),
     ).toBeInTheDocument();
   });
 });
@@ -611,5 +621,147 @@ describe('the ground form', () => {
     expect(await screen.findByText('Changes saved')).toBeInTheDocument();
     expect(screen.getByText(/Ground training · 2:00/)).toBeInTheDocument();
     expect((await readMainBook(store))?.entries[0]?.durations.groundTraining).toBe(120);
+  });
+});
+
+describe('the GA form', () => {
+  const EARLIER = makeEntry({
+    id: 'm-1',
+    date: '2024-05-01',
+    rule: '91',
+    from: 'KSLC',
+    to: 'KSLC',
+    airframeId: 'af:N12345',
+    hobbsOut: 12330,
+    hobbsIn: 12345,
+    totalSource: 'hobbs',
+    durations: { total: 90, pic: 90 },
+  });
+
+  async function storeWithCessna(entries = [EARLIER]) {
+    const store = await storeWithFleet();
+    const book = await readMainBook(store);
+    await store.replaceBook(
+      'main',
+      {
+        ...book!,
+        aircraftTypes: [...book!.aircraftTypes, makeType({ id: 'C172' })],
+        airframes: [
+          ...book!.airframes,
+          makeAirframe({
+            id: 'af:N12345',
+            registrations: [{ value: 'N12345' }],
+            configurations: [{ value: 'C172' }],
+          }),
+        ],
+        entries,
+      },
+      { updatedAt: '2026-01-01T00:00:00Z', issues: [], notes: [] },
+    );
+    await store.setSetting('app.selectedBook', 'main');
+    return store;
+  }
+
+  it('logs a GA flight in the aircraft last flown, from the hobbs it ended on', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithCessna();
+    await store.saveProfileDoc('profileSettings', { ga: { hobbs: true } });
+    renderApp(store, '/log/new');
+    await user.click(await screen.findByRole('radio', { name: 'GA' }));
+    expect(screen.getByRole('heading', { name: 'New GA flight' })).toBeInTheDocument();
+
+    const flight = section('Flight');
+    expect(within(flight).queryByLabelText('Flight number')).not.toBeInTheDocument();
+    expect(within(flight).getByLabelText('Tail')).toHaveValue('N12345');
+    const date = within(flight).getByLabelText(/Date/);
+    await user.clear(date);
+    await user.type(date, '2024-05-02');
+    await user.type(within(flight).getByLabelText('From'), 'slc');
+    await user.type(within(flight).getByLabelText('To'), 'lax');
+
+    const times = section('Times');
+    expect(within(times).queryByLabelText('Out')).not.toBeInTheDocument();
+    expect(within(times).getByLabelText('Hobbs out')).toHaveAttribute('placeholder', '1234.5');
+    await user.type(within(times).getByLabelText('Hobbs in'), '1236.0');
+    expect(
+      within(times).getByText('Hobbs 1.5 (1:30), from 1234.5, where the last flight ended'),
+    ).toBeInTheDocument();
+
+    const flying = section('Flying');
+    expect(within(flying).queryByRole('radiogroup', { name: 'Seat' })).not.toBeInTheDocument();
+    expect(within(flying).queryByRole('checkbox')).not.toBeInTheDocument();
+    for (const label of ['Day takeoffs', 'Day landings']) {
+      const count = within(flying).getByLabelText(label);
+      await user.clear(count);
+      await user.type(count, '2');
+    }
+    expect(within(section('Time logged')).getByLabelText('Total')).toHaveAttribute(
+      'placeholder',
+      '1:30',
+    );
+    expect(screen.getByText('1:30 total')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved to My logbook')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next leg' })).toBeInTheDocument();
+    const saved = (await readMainBook(store))?.entries.find((e) => e.id !== 'm-1');
+    expect(saved).toMatchObject({
+      rule: '91',
+      airframeId: 'af:N12345',
+      from: 'KSLC',
+      to: 'KLAX',
+      hobbsOut: 12345,
+      hobbsIn: 12360,
+      totalSource: 'hobbs',
+      durations: { total: 90, pic: 90 },
+      dayTakeoffs: 2,
+      landings: { dayFullStop: 2 },
+    });
+    expect(saved?.operatorId).toBeUndefined();
+  });
+
+  it('edits a GA flight’s typed total, and moves it to the airline form', async () => {
+    const user = userEvent.setup();
+    const imported = makeEntry({
+      id: 'lt:4',
+      date: '2024-05-03',
+      rule: '91',
+      from: 'KSLC',
+      to: 'KLAX',
+      airframeId: 'af:N12345',
+      durations: { total: 84, pic: 84 },
+      source: { kind: 'import', batchId: 'logten' },
+    });
+    const store = await storeWithCessna([imported]);
+    renderApp(store, '/log/lt:4/edit');
+    const total = within(await screen.findByRole('region', { name: 'Time logged' })).getByLabelText(
+      'Total',
+    );
+    expect(total).toHaveValue('1:24');
+    expect(screen.getByRole('radio', { name: 'GA' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
+    await user.clear(total);
+    await user.type(total, '1.5');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+    expect((await readMainBook(store))?.entries[0]).toMatchObject({
+      rule: '91',
+      durations: { total: 90, pic: 90 },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Back to the entry' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('radio', { name: 'Airline leg' }));
+    expect(within(section('Flight')).getByLabelText('Flight number')).toBeInTheDocument();
+    expect(within(section('Time logged')).queryByLabelText('Total')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'GA' }));
+    expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
+    await user.click(screen.getByRole('radio', { name: 'Airline leg' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+    expect((await readMainBook(store))?.entries[0]).toMatchObject({
+      rule: '121',
+      durations: { total: 90 },
+    });
   });
 });

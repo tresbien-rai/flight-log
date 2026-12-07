@@ -1,6 +1,6 @@
 # Flight Log — Design Document
 
-Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9e, 9f1 (the simulator form) and 9f2 (the ground form) are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
+Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9e, 9f1 (the simulator form), 9f2 (the ground form) and 9f3 (the GA form) are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
 
 ## 1. What this is
 
@@ -321,7 +321,7 @@ This needs a time zone for every airport, which the bundled airport table carrie
 | Hobbs           | hobbs in − hobbs out       |
 | Typed           | entered directly           |
 
-When a source is present the total is calculated from it and a typed total that disagrees is a validation error. Tach is recorded but never drives the total. The previous hobbs-in for the same airframe is offered as the next hobbs-out, and a gap or overlap between consecutive entries on one airframe is a note.
+When a source is present the total is calculated from it and a typed total that disagrees is a validation error. Where an entry has both, the airline profile takes block times and the others the hobbs (as built in step 9f3); an imported total marked as typed stands against either. Tach is recorded but never drives the total. The previous hobbs-in for the same airframe is offered as the next hobbs-out, and a gap or overlap between consecutive entries on one airframe is a note.
 
 ### 4.3 Aircraft: airframes, registrations, configurations
 
@@ -458,7 +458,7 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 **As built (milestone 9, step 9e): edit and delete.**
 
 - **Where:** entry detail in My logbook has **Edit** (`#/log/<id>/edit`) and, at the foot, **Delete…** with a confirmation in place. A deleted entry stays open in the detail, marked "Deleted", with **Bring it back** (`restoreEntry`); once closed it is gone from lists, totals and reports, like any tombstone. Other books (the two imports) cannot be changed here; they are fixed in the apps.
-- **Which entries:** editing uses the entry's profile (`profileFor`). The airline, simulator and ground forms exist (steps 9f1, 9f2), so for now airline legs (Part 121 and 135 flights), simulator sessions and ground sessions can be edited (`hasForm`); the detail says so for the rest, and offers no Next leg for them either. Any entry can be deleted. The other forms come with the rest of step 9f.
+- **Which entries:** editing uses the entry's profile (`profileFor`). The airline, GA, simulator and ground forms exist (steps 9f1–9f3), so every entry can be edited (`hasForm`) except a flight with dual given, whose instruction form comes in step 9f4; the detail says so for those, and offers no Next leg for them either. Any entry can be deleted.
 - **Opened and saved untouched, an entry does not change** (`formFromEntry` in `src/app/lib/entryForm.ts`). Each part of the form left as it was keeps the entry's stored values rather than reading the form again: flight number (an unconverted imported `DL5123` stays as it is until the field is changed), aircraft, airports, times, seat, PF, approaches (with their notes), go-arounds, holds, route, remarks, crew. Durations and landings are typed into the form only where the stored value differs from what the form would work out, so a change of times or airports still updates the rest; a time that was the whole old total follows a new total. Durations the airline form does not show (dual, solo, 50 NM cross-country) are carried as stored. Save reads **No changes** until something changes. This is tested on every flight of the fixture exports (`entryForm.roundtrip.test.ts`).
 - **The total:** a total worked out from block times is worked out again. An imported total is typed (and may be rounded to a tenth), so it stands while the times do; changed times give a new total from them, and the form says "The total changes from … to …". Where a typed total disagrees with the block times, the form says so and offers **Use the block time** (the 21.8 h-for-a-2.3 h-leg case). `finishDraft` accepts a typed total when the entry says its total was typed.
 - **Checking:** as for a new entry (§6): errors keep Save off, warnings are listed. `validateEntry` replaces the entry with its edit, so it is not compared with itself.
@@ -474,7 +474,7 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 
 **As built (milestone 9, step 9f1): the simulator form.**
 
-- **The profile switch** sits under the title of a new entry: **Airline leg** or **Simulator** for now (`FORM_PROFILES` in `src/app/lib/entryForm.ts`), with GA, instruction and ground added as their forms arrive. A new entry starts as an airline leg (GA, the other start the design calls for, has no form yet). Switching keeps the date and starts the rest afresh. Next leg, Return trip and editing show no switch: the entry's profile stands.
+- **The profile switch** sits under the title of a new entry: **Airline leg** or **Simulator** at first (`FORM_PROFILES` in `src/app/lib/entryForm.ts`), with GA, instruction and ground added as their forms arrive. A new entry started as an airline leg until the GA form came (step 9f3). Switching keeps the date and starts the rest afresh. Next leg, Return trip and editing show no switch: the entry's profile stands.
 - **Session:** date, device and session length; then approaches (an airport only where one is typed) and holds; people (an instructor; other pilots when switched on in Settings); simulated instrument and dual received; remarks. The session has no flight time (`total` 0) and no rule from the job: a new one is `other`, an imported one keeps what the import gave.
 - **Devices:** the device is typed by name and matched to the book's simulators in any case; its level and the type it represents are shown beside it. A name the book does not know asks for its level (and, optionally, the type it represents), and the device is added on saving through the aircraft edits (`addedDevices`, `newDevice`); if a later import brings a device with the same name, the imported one is kept and what was entered applies to it as an edit.
 - **Checking:** the session length is required; the rules check simulated instrument and dual received against it (`component-exceeds-total`), with any new device in place.
@@ -495,6 +495,17 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **Level of instruction.** On an instruction flight, ticks for **Private**, **Instrument** and **Commercial** say what the dual given was towards; single- or multi-engine, land or sea comes from the aircraft's type. These replace the custom `DG-PPL` / `DG-IRA` / `DG-CPL` durations: on import a level is ticked where its column has time, and a value that is not the whole dual given is reported rather than guessed. Built with the instruction form.
 - **Event marks** (long term): flight review, instrument proficiency check, checkride, and similar, as toggles on an entry, first for filtering and searching (LogTen has these; ForeFlight a few), and later to work out currency from them.
 - **Fully custom fields** (later): the pilot defines a name and a type (duration, count, toggle, text) and which profiles show it, for personal tracking.
+
+**As built (milestone 9, step 9f3): the GA form.**
+
+- **Starting profile:** a new entry starts as an airline leg when the job on today's date flies under Part 121 or 135, and as a GA flight otherwise (`startingProfile`). The switch reads **Airline leg**, **GA**, **Simulator** or **Ground**.
+- **Flight:** date, tail (a new GA flight starts in the aircraft last flown GA, `lastFlown`), type, from, to, route. No flight number (shown only if an entry has one), and the rule is the profile's (Part 91), never the job's, so no operator either.
+- **Times and meters:** block times, hobbs and tach are switched off by default (Settings → Entry form) and shown whenever an entry has them. Readings are typed in hours and tenths (`parseMeter`, stored in tenths). A blank out reading takes the reading the same aircraft's last flight ended on (`previousMeters`), shown as its placeholder, and the form says so beside the hobbs time.
+- **The total is typed**, or comes from the hobbs, or else from block times (`finishDraft`: the hobbs comes first on every profile but the airline's). A typed total the hobbs disagrees with is an error, unless the entry says its total was typed (an import). PIC and cross-country follow the total; night is worked out when there are times. The Time logged section types the total, with what the readings give as its placeholder, and adds solo.
+- **Flying:** no seat (PIC by default; shown when an entry was SIC) and no PF: takeoffs and landings are typed, in the same grid the airline form opens with **Change**.
+- **People:** other pilots (switchable), and passengers when switched on, as **+ Passenger**.
+- **Editing switches between flight profiles.** Opening a flight shows **Airline leg** / **GA**; switching sets the entry's rule (Part 91 for GA; the job's 121 or 135, else 121, for airline) and starts the form again from the entry. Switching back gives the entry as it was. A total typed on the GA form that differs from what the hobbs or block times give is typed into the form, so it is kept (`formFromEntry`).
+- **Checking:** the rules as for any entry; the fixture flights go through the GA form with their own rules in the round-trip test, as well as through the airline form as Part 121.
 
 Passenger count, the flag and event marks are a slice of their own after the four forms (`docs/HANDOFF.md`, step 9h); the importers then move the values out of `custom`.
 
@@ -736,7 +747,7 @@ interface DraftEntry {
 
 ## 11. Build order
 
-Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9e, 9f1 and 9f2 built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
+Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9e and 9f1–9f3 built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
 
 | #     | Milestone                                                                                                    | What exists at the end                                                                            |
 | ----- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |

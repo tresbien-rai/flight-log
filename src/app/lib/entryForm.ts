@@ -24,6 +24,9 @@ import {
   clockInputsOf,
   editBetween,
   finishDraft,
+  formatMeter,
+  parseMeter,
+  previousMeters,
   resolveClock,
   type ClockInputs,
   type ClockMode,
@@ -31,6 +34,7 @@ import {
   type DraftProblem,
   type EntryDraft,
   type FinishedDraft,
+  type PreviousMeters,
 } from '@core/entries';
 import { nameKey, parseName } from '@core/importers';
 import {
@@ -74,26 +78,56 @@ export const SIMULATOR_DURATIONS = [
 /** The one duration of a ground session. */
 export const GROUND_DURATIONS = ['groundTraining'] as const satisfies readonly DurationField[];
 
+/**
+ * Durations typed on the GA form: the total first (typed, unless hobbs or block times give
+ * it), then those that follow it or are worked out, then training.
+ */
+export const GA_DURATIONS = [
+  'total',
+  'pic',
+  'sic',
+  'night',
+  'crossCountry',
+  'actualInstrument',
+  'simulatedInstrument',
+  'dualReceived',
+  'solo',
+] as const satisfies readonly DurationField[];
+
 export type TypedDuration =
   | (typeof TYPED_DURATIONS)[number]
   | (typeof SIMULATOR_DURATIONS)[number]
-  | (typeof GROUND_DURATIONS)[number];
+  | (typeof GROUND_DURATIONS)[number]
+  | (typeof GA_DURATIONS)[number];
 
 /** The durations a profile's form shows for typing. */
 export function typedDurationsFor(profile: ProfileId): readonly TypedDuration[] {
   const kind = PROFILES[profile].kind;
-  return kind === 'simulator'
-    ? SIMULATOR_DURATIONS
-    : kind === 'ground'
-      ? GROUND_DURATIONS
-      : TYPED_DURATIONS;
+  if (kind === 'simulator') return SIMULATOR_DURATIONS;
+  if (kind === 'ground') return GROUND_DURATIONS;
+  return profile === 'airline' ? TYPED_DURATIONS : GA_DURATIONS;
 }
 
 /**
  * The profiles that have a form so far (DESIGN §5, step 9f): the others' entries cannot be
  * made or edited here yet.
  */
-export const FORM_PROFILES: readonly ProfileId[] = ['airline', 'simulator', 'ground'];
+export const FORM_PROFILES: readonly ProfileId[] = ['airline', 'ga', 'simulator', 'ground'];
+
+/** Profiles an entry of one kind can be moved between while it is edited. */
+export function switchableProfiles(profile: ProfileId): ProfileId[] {
+  const kind = PROFILES[profile].kind;
+  return FORM_PROFILES.filter((p) => PROFILES[p].kind === kind);
+}
+
+/**
+ * The profile a new entry starts with: airline when the job on its date flies under Part 121
+ * or 135, GA otherwise (DESIGN §5).
+ */
+export function startingProfile(employment: readonly EmploymentPeriod[], date: string): ProfileId {
+  const rule = employmentOn(employment, date)?.rule;
+  return rule === '121' || rule === '135' ? 'airline' : 'ga';
+}
 
 /** Whether an entry of My logbook can be opened in a form. */
 export function hasForm(entry: Pick<Entry, 'kind' | 'rule' | 'durations'>): boolean {
@@ -149,6 +183,11 @@ export interface FormState {
   tail: string;
   /** The type the tail is in on this flight; blank keeps the type it has. */
   typeId: string;
+  /** Meter readings as typed, hours and tenths (`1234.5`). */
+  hobbsOut: string;
+  hobbsIn: string;
+  tachOut: string;
+  tachIn: string;
   /** A simulator session's training device, by name. */
   device: string;
   /** For a device the book does not know yet: its level and the type it represents. */
@@ -204,14 +243,23 @@ export interface FormEvaluation {
   device?: TrainingDevice;
   /** A training device the book does not know yet, to add on saving. */
   newDevice?: TrainingDevice;
+  /** The readings the aircraft's last flight ended on, offered as this one's out readings. */
+  previous: PreviousMeters;
   newPeople: Person[];
 }
 
 /** Parts of the form a saved draft from before they existed lacks. */
-const LATER_PARTS: Pick<FormState, 'device' | 'deviceLevel' | 'deviceType'> = {
+const LATER_PARTS: Pick<
+  FormState,
+  'device' | 'deviceLevel' | 'deviceType' | 'hobbsOut' | 'hobbsIn' | 'tachOut' | 'tachIn'
+> = {
   device: '',
   deviceLevel: '',
   deviceType: '',
+  hobbsOut: '',
+  hobbsIn: '',
+  tachOut: '',
+  tachIn: '',
 };
 
 /** A form kept in the store, with any part added since it was kept filled in. */
@@ -266,7 +314,8 @@ export function evaluateForm(
   ids: { now: string; newId: string },
 ): FormEvaluation {
   const problems: DraftProblem[] = [];
-  const kind = PROFILES[state.profile].kind;
+  const profile = PROFILES[state.profile];
+  const kind = profile.kind;
   const isFlight = kind === 'flight';
   const from = upper(state.from);
   const to = upper(state.to);
@@ -279,7 +328,7 @@ export function evaluateForm(
     date: state.date,
     source: state.base.source ?? { kind: 'manual' },
   };
-  for (const key of formKeys(kind)) {
+  for (const key of formKeys(state.profile)) {
     if (key !== 'kind' && key !== 'date') delete fields[key];
   }
 
@@ -289,15 +338,19 @@ export function evaluateForm(
   let currentType: string | undefined;
   let device: TrainingDevice | undefined;
   let newDev: TrainingDevice | undefined;
+  let previous: PreviousMeters = {};
 
   if (isFlight) {
     if (from) fields.from = fromAirport?.ident ?? from;
     if (to) fields.to = toAirport?.ident ?? to;
 
-    // Rule and operator from the job on the date, unless the entry already has them.
+    // An airline leg's rule and operator come from the job on the date, unless the entry
+    // already has them; other flying keeps the profile's rule.
     const job = employmentOn(ctx.employment, state.date);
-    if (!fields.rule && job) fields.rule = job.rule;
-    if (!fields.operatorId && job) fields.operatorId = job.airline;
+    if (state.profile === 'airline' && !fields.rule && job) fields.rule = job.rule;
+    if (state.profile === 'airline' && !fields.operatorId && job) {
+      fields.operatorId = job.airline;
+    }
 
     // Flight number.
     const read = readFlightNumber(
@@ -345,8 +398,34 @@ export function evaluateForm(
     Object.assign(fields, clock);
     for (const [field, message] of Object.entries(errors)) problems.push({ field, message });
 
+    // Hobbs and tach. A blank out reading takes the one the aircraft's last flight ended on.
+    previous = previousMeters(
+      ctx.logbook?.entries ?? [],
+      fields.airframeId,
+      state.date,
+      state.editing?.entry.id ?? fields.id,
+    );
+    const meters = [
+      ['hobbsOut', state.hobbsOut, previous.hobbsIn],
+      ['hobbsIn', state.hobbsIn, undefined],
+      ['tachOut', state.tachOut, previous.tachIn],
+      ['tachIn', state.tachIn, undefined],
+    ] as const;
+    for (const [key, text] of meters) {
+      const reading = parseMeter(text);
+      if (reading === null) {
+        problems.push({ field: key, message: 'Type the reading in hours and tenths, as 1234.5.' });
+      } else if (reading !== undefined) fields[key] = reading;
+    }
+    for (const [key, , offered] of meters) {
+      const pair = key === 'hobbsOut' ? 'hobbsIn' : 'tachIn';
+      if (offered !== undefined && fields[key] === undefined && fields[pair] !== undefined) {
+        fields[key] = offered;
+      }
+    }
+
     if (state.seat) fields.seat = state.seat;
-    fields.pilotFlying = state.pilotFlying;
+    if (profile.fields.pilotFlying !== 'hidden') fields.pilotFlying = state.pilotFlying;
   } else if (kind === 'simulator') {
     // The training device: one the book knows, or a new one with its level.
     const name = state.device.trim();
@@ -390,7 +469,7 @@ export function evaluateForm(
 
   // Approaches, go-arounds, holds. A flight's approach is at the arrival airport unless
   // another is typed; a simulator's only where one is typed. A ground session has none.
-  const fills = new Set<keyof Entry>(formKeys(kind));
+  const fills = new Set<keyof Entry>(formKeys(state.profile));
   const approaches: Approach[] = [];
   const rows = fills.has('approaches') ? state.approaches : [];
   rows.forEach((row, i) => {
@@ -441,7 +520,14 @@ export function evaluateForm(
     const timesTouched = !(['times', 'clockMode', 'date', 'from', 'to'] as const).every((key) =>
       same(state[key], loaded[key]),
     );
-    if (timesTouched && fields.out && fields.in && fields.durations?.total !== undefined) {
+    const carried = state.base.durations?.total !== undefined && !state.durations.total?.trim();
+    if (
+      timesTouched &&
+      carried &&
+      fields.out &&
+      fields.in &&
+      fields.durations?.total !== undefined
+    ) {
       const { total, ...rest } = fields.durations;
       void total;
       fields.durations = rest;
@@ -517,6 +603,7 @@ export function evaluateForm(
     notes: finished.notes,
     findings: findings.filter((f) => f.severity !== 'error'),
     unchanged,
+    previous,
     newPeople,
   };
   if (airframe) evaluation.airframe = airframe;
@@ -570,6 +657,17 @@ const KEPT: readonly {
     problems: (f) => f === 'flightNumber',
   },
   { inputs: ['tail', 'typeId', 'date'], keys: ['airframeId'], problems: (f) => f === 'typeId' },
+  {
+    // The out readings may come from the aircraft's last flight, so they follow the tail too.
+    inputs: ['hobbsOut', 'hobbsIn', 'tail', 'date'],
+    keys: ['hobbsOut', 'hobbsIn'],
+    problems: (f) => f === 'hobbsOut' || f === 'hobbsIn',
+  },
+  {
+    inputs: ['tachOut', 'tachIn', 'tail', 'date'],
+    keys: ['tachOut', 'tachIn'],
+    problems: (f) => f === 'tachOut' || f === 'tachIn',
+  },
   {
     inputs: ['device', 'deviceLevel', 'deviceType'],
     keys: ['deviceId'],
@@ -646,9 +744,21 @@ const GROUND_KEYS = [
   'crew',
 ] as const satisfies readonly (keyof Entry)[];
 
-/** Parts of an entry the form for this kind of entry fills in; the rest is in `base`. */
-function formKeys(kind: EntryKind): readonly (keyof Entry)[] {
-  return kind === 'simulator' ? SIMULATOR_KEYS : kind === 'ground' ? GROUND_KEYS : FLIGHT_KEYS;
+/** The GA form adds hobbs and tach readings to the flight's parts. */
+const GA_KEYS = [
+  ...FLIGHT_KEYS,
+  'hobbsOut',
+  'hobbsIn',
+  'tachOut',
+  'tachIn',
+] as const satisfies readonly (keyof Entry)[];
+
+/** Parts of an entry the form for this profile fills in; the rest is carried in `base`. */
+function formKeys(profile: ProfileId): readonly (keyof Entry)[] {
+  const kind: EntryKind = PROFILES[profile].kind;
+  if (kind === 'simulator') return SIMULATOR_KEYS;
+  if (kind === 'ground') return GROUND_KEYS;
+  return profile === 'airline' ? FLIGHT_KEYS : GA_KEYS;
 }
 
 /**
@@ -674,11 +784,15 @@ export function formFromEntry(
   const profile = profileFor(entry);
   const isFlight = entry.kind === 'flight';
   const base = structuredClone(entry) as DraftFields;
-  for (const key of formKeys(entry.kind)) delete base[key];
-  // The total stands as stored unless it was worked out from block times: imported totals are
-  // typed (and may be rounded), and an entry without times has nothing to work one out from.
-  const carryTotal = !(entry.out && entry.in && entry.totalSource === 'block');
+  for (const key of formKeys(profile)) delete base[key];
+  // On the airline form the total is not typed: it stands as stored unless it was worked out
+  // from block times. Imported totals are typed (and may be rounded), and an entry without
+  // times has nothing to work one out from. The GA form shows the total, so it is typed there
+  // instead, where it differs from what hobbs or block times give.
+  const typesTotal = typedDurationsFor(profile).includes('total');
+  const carryTotal = !typesTotal && !(entry.out && entry.in && entry.totalSource === 'block');
   if (carryTotal) base.durations = { total: entry.durations.total };
+  const meter = (tenths: number | undefined) => (tenths === undefined ? '' : formatMeter(tenths));
 
   const device = entry.deviceId
     ? ctx.logbook?.devices.find((d) => d.id === entry.deviceId)
@@ -693,6 +807,10 @@ export function formFromEntry(
       ? (valueOn(frame.registrations, entry.date) ?? frame.registrations[0]?.value ?? '')
       : '',
     typeId: '',
+    hobbsOut: meter(entry.hobbsOut),
+    hobbsIn: meter(entry.hobbsIn),
+    tachOut: meter(entry.tachOut),
+    tachIn: meter(entry.tachIn),
     device: device?.name ?? entry.deviceId?.replace(/^dev:/, '') ?? '',
     deviceLevel: '',
     deviceType: '',
@@ -722,12 +840,23 @@ export function formFromEntry(
     remarks: entry.remarks ?? '',
   };
 
-  // What the form would work out with nothing typed over it.
-  const blank: FormState = { ...form, editing: { entry, loaded: form } };
-  const worked = evaluateForm(blank, ctx, { now: entry.updatedAt, newId: entry.id }).finished;
-  const derived = worked.ok ? worked.entry : undefined;
-  const hidden: Partial<Record<DurationField, number>> = {};
+  // What the form would work out with nothing typed over it (but a total that differs from
+  // what the readings give, on a form that types the total).
+  const workOut = (f: Omit<FormState, 'editing'>) => {
+    const worked = evaluateForm({ ...f, editing: { entry, loaded: f } }, ctx, {
+      now: entry.updatedAt,
+      newId: entry.id,
+    }).finished;
+    return worked.ok ? worked.entry : undefined;
+  };
+  let derived = workOut(form);
   const typed: FormState['durations'] = {};
+  if (typesTotal && derived?.durations.total !== entry.durations.total) {
+    typed.total = formatHM(entry.durations.total);
+    form.durations = { ...typed };
+    derived = workOut(form);
+  }
+  const hidden: Partial<Record<DurationField, number>> = {};
   // A time that was the whole old total follows the total when that is worked out anew.
   const follows = new Set<DurationField>();
   for (const f of PROFILES[profile].followTotal) {
@@ -809,6 +938,22 @@ function checkEntry(
   return validateEntry(entry, book, { airports: ctx.airports, disabled: COVERED_BY_DRAFT });
 }
 
+/** The aircraft of the latest flight on or before `date` that takes this profile. */
+function lastFlown(
+  logbook: Logbook | undefined,
+  profile: ProfileId,
+  date: string,
+): string | undefined {
+  let last: Entry | undefined;
+  for (const e of logbook?.entries ?? []) {
+    if (e.kind !== 'flight' || !e.airframeId || e.deletedAt !== undefined || e.date > date)
+      continue;
+    if (profileFor(e) !== profile) continue;
+    if (!last || `${e.date} ${e.out ?? ''}` > `${last.date} ${last.out ?? ''}`) last = e;
+  }
+  return last?.airframeId;
+}
+
 /** A form for a draft: blank, from Next leg or Return trip, or (later) an entry being edited. */
 export function formFromDraft(
   draft: EntryDraft,
@@ -817,9 +962,10 @@ export function formFromDraft(
 ): FormState {
   const f = draft.fields;
   const date = f.date ?? '';
-  const frame = f.airframeId
-    ? ctx.logbook?.airframes.find((a) => a.id === f.airframeId)
-    : undefined;
+  // A new GA flight starts in the aircraft last flown under that profile (DESIGN §5).
+  const airframeId =
+    f.airframeId ?? (draft.profile === 'ga' ? lastFlown(ctx.logbook, 'ga', date) : undefined);
+  const frame = airframeId ? ctx.logbook?.airframes.find((a) => a.id === airframeId) : undefined;
   const device = f.deviceId ? ctx.logbook?.devices.find((d) => d.id === f.deviceId) : undefined;
   const people = new Map(ctx.logbook?.people.map((p) => [p.id, p]));
   const isFlight = PROFILES[draft.profile].kind === 'flight';
@@ -836,6 +982,10 @@ export function formFromDraft(
     partner: f.marketingCarrier ?? '',
     tail: frame ? (valueOn(frame.registrations, date) ?? frame.registrations[0]?.value ?? '') : '',
     typeId: '',
+    hobbsOut: '',
+    hobbsIn: '',
+    tachOut: '',
+    tachIn: '',
     device: device?.name ?? '',
     deviceLevel: '',
     deviceType: '',

@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9f2 done (the ground form). Next: 9f3, the GA form.
+Last updated: milestone 9, step 9f3 done (the GA form). Next: 9f4, the instruction form.
 
 ## State
 
@@ -18,7 +18,7 @@ Last updated: milestone 9, step 9f2 done (the ground form). Next: 9f3, the GA fo
 | 6 Aircraft management       | done                                |
 | 7 Experience report         | done                                |
 | 8 Drive sync + backups      | done (merge of two devices after 9) |
-| 9 Manual entry              | in progress: 9a–9f2 done, 9f3 next  |
+| 9 Manual entry              | in progress: 9a–9f3 done, 9f4 next  |
 | 10 Export to the apps       | not started (see DESIGN §11)        |
 
 - **Branch:** `main` exists and is what Railway deploys. Work happens on a branch and reaches
@@ -104,11 +104,12 @@ App:
 - No manual light/dark switch; it follows the device.
 - Going to Import and back loses the current filters.
 - In the phone-size entry sheet, Escape and the arrow keys do nothing.
-- Only airline legs, simulator sessions and ground sessions can be edited or followed by Next
-  leg (9e, 9f1, 9f2); GA and instruction entries wait for their forms (9f3, 9f4). Any entry of My
-  logbook can be deleted.
-- A new entry always starts as an airline leg; DESIGN §5 has it start as GA when the date has no
-  airline job, once the GA form exists (9f3).
+- Flights with dual given cannot be edited or followed by Next leg until the instruction form
+  (9f4). Any entry of My logbook can be deleted.
+- A new GA flight's landings start at zero: nothing works them out, as the PF tick does on the
+  airline form.
+- The profile switch while editing starts the form again from the entry, so changes typed before
+  switching are lost.
 - No "Undo my corrections" for an imported entry: putting every field back by hand removes the
   correction, but nothing does it in one step.
 - Books imported before milestone 5 have no stored source file. The audit needs both files
@@ -334,11 +335,12 @@ error is fixed; there is no override (DESIGN §6). For each 9f form, in `src/app
 add the profile to `FORM_PROFILES` (and `PROFILE_NAMES` in the route), list the entry fields the
 form fills in `formKeys` (the rest is carried in `base`), add its inputs to `KEPT`, its typed
 durations to `typedDurationsFor`, and check its entries in `entryForm.roundtrip.test.ts`, which
-today forces every fixture flight that is not instruction to Part 121. The
+runs every fixture flight that is not instruction through the GA form and, forced to Part 121,
+through the airline form. The
 detail's "cannot be edited yet" text (`LogbookRoute`, `EntryFormRoute`) goes once every profile
 has a form.
 
-**9f. The other profiles** — **in progress** (9f1 and 9f2 done). Decided with the pilot on 2026-12-06 (DESIGN §5, "Decided
+**9f. The other profiles** — **in progress** (9f1–9f3 done). Decided with the pilot on 2026-12-06 (DESIGN §5, "Decided
 with the pilot for step 9f"): five profiles, ground training being the fifth; a profile switch at
 the top of the form, starting from the employer on the date (Next leg and Return trip keep the
 previous profile; an edit switches only between the flight profiles); no lesson type; a new
@@ -350,9 +352,11 @@ entries and for editing:
   received, approaches, holds, instructor; sessions in the round-trip test.
 - **9f2. Ground training** — **done**; DESIGN §5 "step 9f2". A fifth profile, `ground`; date,
   length, instructor, remarks; sessions in the round-trip test.
-- **9f3. GA** — **next**: typed total, or from block times or hobbs; hobbs and tach (DESIGN §4.2), the
-  previous hobbs-in offered as the next hobbs-out; passengers when switched on.
-- **9f4. Instruction given**: student, PIC = dual given = total, and the level-of-instruction
+- **9f3. GA** — **done**; DESIGN §5 "step 9f3". Starting profile from the job; typed total, or
+  from hobbs or block times; hobbs and tach with the previous readings offered; passengers when
+  switched on; Airline leg / GA switch while editing; fixture flights through the GA form in the
+  round-trip test.
+- **9f4. Instruction given** — **next**: student, PIC = dual given = total, and the level-of-instruction
   ticks (Private, Instrument, Commercial) that replace the `DG-` custom durations, imported
   values included. The "cannot be edited yet" text goes with this slice.
 
