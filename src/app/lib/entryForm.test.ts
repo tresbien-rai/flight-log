@@ -604,6 +604,61 @@ describe('simulator sessions', () => {
     expect(hasForm(flight)).toBe(true);
     expect(hasForm({ ...flight, rule: '91' })).toBe(false);
     expect(hasForm({ ...flight, kind: 'simulator' })).toBe(true);
-    expect(hasForm({ ...flight, kind: 'ground', rule: '91' })).toBe(false);
+    expect(hasForm({ ...flight, kind: 'ground', rule: '91' })).toBe(true);
+  });
+});
+
+describe('ground sessions', () => {
+  it('makes a session with its length, an instructor and remarks only', () => {
+    const state: FormState = {
+      ...formFromDraft(newDraft('ground', '2026-06-30'), ctx, { clockMode: 'utc' }),
+      durations: { groundTraining: '1:30' },
+      crew: [{ name: 'Pat Example', role: 'instructor' }],
+      remarks: 'Systems review',
+      // Left over from another kind of entry: not part of a ground session.
+      approaches: [{ type: 'ILS', runway: '34', airport: '' }],
+      holds: '2',
+    };
+    const result = evaluateForm(state, ctx, ids);
+    expect(result.problems).toEqual([]);
+    expect(result.finished.ok && result.finished.entry).toMatchObject({
+      kind: 'ground',
+      rule: 'other',
+      durations: { total: 0, groundTraining: 90 },
+      crew: [{ personId: 'p:example pat', role: 'instructor' }],
+      remarks: 'Systems review',
+      approaches: [],
+      holds: 0,
+    });
+    expect(
+      evaluateForm({ ...state, durations: {} }, ctx, ids).problems.map((p) => p.field),
+    ).toEqual(['groundTraining']);
+  });
+
+  it('gives back an imported session unchanged, and changes only what was changed', () => {
+    const imported = makeEntry({
+      id: 'lt:9',
+      kind: 'ground',
+      date: '2021-12-10',
+      rule: '91',
+      airframeId: undefined,
+      totalSource: 'typed',
+      durations: { ...makeEntry().durations, total: 0, pic: 0, groundTraining: 60 },
+      holds: 1,
+      remarks: 'Ground lesson',
+      source: { kind: 'import', batchId: 'logten' },
+    });
+    const book = makeLogbook({ ...logbook, entries: [imported] });
+    const editCtx = { ...ctx, logbook: book };
+    const state = formFromEntry(imported, editCtx, { clockMode: 'utc' });
+    expect(state).toMatchObject({ profile: 'ground', durations: { groundTraining: '1:00' } });
+    expect(evaluateForm(state, editCtx, ids).unchanged).toBe(true);
+    const longer = evaluateForm({ ...state, durations: { groundTraining: '1.5' } }, editCtx, ids);
+    expect(longer.finished.ok && longer.finished.entry).toMatchObject({
+      durations: { groundTraining: 90 },
+      holds: 1,
+      rule: '91',
+      remarks: 'Ground lesson',
+    });
   });
 });

@@ -408,7 +408,9 @@ describe('editing an entry', () => {
     await store.setSetting('app.selectedBook', 'main');
     renderApp(store, '/entry/ga-1');
     expect(
-      await screen.findByText(/Only airline legs and simulator sessions can be edited so far/),
+      await screen.findByText(
+        /Only airline legs, simulator sessions and ground sessions can be edited so far/,
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete…' })).toBeInTheDocument();
@@ -420,7 +422,9 @@ describe('editing an entry', () => {
     const store = await storeWith(makeEntry({ id: 'ga-1', rule: '91', airframeId: 'af:N700SK' }));
     renderApp(store, '/log/ga-1/edit');
     expect(
-      await screen.findByText(/Only airline legs and simulator sessions can be edited so far/),
+      await screen.findByText(
+        /Only airline legs, simulator sessions and ground sessions can be edited so far/,
+      ),
     ).toBeInTheDocument();
   });
 });
@@ -555,5 +559,57 @@ describe('the simulator form', () => {
       landings: { dayFullStop: 6 },
       remarks: 'Recurrent',
     });
+  });
+});
+
+describe('the ground form', () => {
+  it('logs a ground session and edits it from the detail', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithFleet();
+    await store.setSetting('app.selectedBook', 'main');
+    renderApp(store, '/log/new');
+    await user.click(await screen.findByRole('radio', { name: 'Ground' }));
+    expect(screen.getByRole('heading', { name: 'New ground session' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Approaches and holds' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Time logged' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Device')).not.toBeInTheDocument();
+
+    const session = section('Session');
+    const date = within(session).getByLabelText('Date');
+    await user.clear(date);
+    await user.type(date, '2026-07-03');
+    await user.type(within(session).getByLabelText('Session length'), '1.5');
+    const people = section('People');
+    expect(within(people).queryByRole('button', { name: '+ Pilot' })).not.toBeInTheDocument();
+    await user.click(within(people).getByRole('button', { name: '+ Instructor' }));
+    await user.type(screen.getByLabelText('Crew member 1 name'), 'Pat Example');
+    await user.type(screen.getByRole('textbox', { name: 'Remarks' }), 'Systems review');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved to My logbook')).toBeInTheDocument();
+    expect(screen.getByText(/Ground training · 1:30/)).toBeInTheDocument();
+    const saved = (await readMainBook(store))?.entries[0];
+    expect(saved).toMatchObject({
+      kind: 'ground',
+      date: '2026-07-03',
+      durations: { total: 0, groundTraining: 90 },
+      crew: [{ personId: 'p:example pat', role: 'instructor' }],
+      remarks: 'Systems review',
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Show in my logbook' }));
+    expect(await screen.findByRole('button', { name: 'Next session' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const length = within(await screen.findByRole('region', { name: 'Session' })).getByLabelText(
+      'Session length',
+    );
+    expect(length).toHaveValue('1:30');
+    expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
+    await user.clear(length);
+    await user.type(length, '2');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+    expect(screen.getByText(/Ground training · 2:00/)).toBeInTheDocument();
+    expect((await readMainBook(store))?.entries[0]?.durations.groundTraining).toBe(120);
   });
 });

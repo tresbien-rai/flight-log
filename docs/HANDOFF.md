@@ -3,8 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9f1 done (the simulator form). Next: 9f2, the ground training
-form.
+Last updated: milestone 9, step 9f2 done (the ground form). Next: 9f3, the GA form.
 
 ## State
 
@@ -19,7 +18,7 @@ form.
 | 6 Aircraft management       | done                                |
 | 7 Experience report         | done                                |
 | 8 Drive sync + backups      | done (merge of two devices after 9) |
-| 9 Manual entry              | in progress: 9a–9f1 done, 9f2 next  |
+| 9 Manual entry              | in progress: 9a–9f2 done, 9f3 next  |
 | 10 Export to the apps       | not started (see DESIGN §11)        |
 
 - **Branch:** `main` exists and is what Railway deploys. Work happens on a branch and reaches
@@ -46,7 +45,7 @@ form.
 | `src/core/backup`     | The backup file: shape and version (`types.ts`), `toBackup`, `parseBackup`, `summarizeBackup`, migrations; `planSync` and `backupsToPrune` for Drive (`sync.ts`)                                                                                                                         |
 | `src/core/query`      | `indexLogbook`, `filterEntries`, `sortEntries`, `totalEntries`, `groupEntries`, `aircraftUsage`                                                                                                                                                                                          |
 | `src/core/airlines`   | `Airline`, `EmploymentPeriod`, the starter airline list, `employmentOn`; reading, converting and displaying flight numbers (`flightNumbers.ts`)                                                                                                                                          |
-| `src/core/profiles`   | The four entry profiles as data (what each shows, pre-fills and works out) and `isShown`                                                                                                                                                                                                 |
+| `src/core/profiles`   | The five entry profiles as data (what each shows, pre-fills and works out) and `isShown`                                                                                                                                                                                                 |
 | `src/core/entries`    | Drafts (`newDraft`, `nextLeg`, `returnTrip`, `draftFromEntry`), `finishDraft`, clock-time input (`resolveClock`), corrections to imported entries (`applyEntryEdits`)                                                                                                                    |
 | `src/core/airports`   | Bundled airport table (generated, ~3 MB) and lookup                                                                                                                                                                                                                                      |
 | `src/core/time`       | Durations in minutes; UTC clock ⇄ local date helpers; sun position (`isNight`, `isNightForLandings`)                                                                                                                                                                                     |
@@ -105,9 +104,9 @@ App:
 - No manual light/dark switch; it follows the device.
 - Going to Import and back loses the current filters.
 - In the phone-size entry sheet, Escape and the arrow keys do nothing.
-- Only airline legs and simulator sessions can be edited or followed by Next leg (9e, 9f1);
-  ground, GA and instruction entries wait for their forms (9f2–9f4). Any entry of My logbook can
-  be deleted. `profileFor` sends a ground session to GA until the ground profile exists (9f2).
+- Only airline legs, simulator sessions and ground sessions can be edited or followed by Next
+  leg (9e, 9f1, 9f2); GA and instruction entries wait for their forms (9f3, 9f4). Any entry of My
+  logbook can be deleted.
 - A new entry always starts as an airline leg; DESIGN §5 has it start as GA when the date has no
   airline job, once the GA form exists (9f3).
 - No "Undo my corrections" for an imported entry: putting every field back by hand removes the
@@ -339,7 +338,7 @@ today forces every fixture flight that is not instruction to Part 121. The
 detail's "cannot be edited yet" text (`LogbookRoute`, `EntryFormRoute`) goes once every profile
 has a form.
 
-**9f. The other profiles** — **in progress** (9f1 done). Decided with the pilot on 2026-12-06 (DESIGN §5, "Decided
+**9f. The other profiles** — **in progress** (9f1 and 9f2 done). Decided with the pilot on 2026-12-06 (DESIGN §5, "Decided
 with the pilot for step 9f"): five profiles, ground training being the fifth; a profile switch at
 the top of the form, starting from the employer on the date (Next leg and Return trip keep the
 previous profile; an edit switches only between the flight profiles); no lesson type; a new
@@ -349,9 +348,9 @@ entries and for editing:
 - **9f1. Simulator** — **done**; DESIGN §5 "step 9f1". The profile switch, device (new ones
   added through `aircraftEdits.addedDevices`), session length, simulated instrument, dual
   received, approaches, holds, instructor; sessions in the round-trip test.
-- **9f2. Ground training** — **next**: a new `ground` profile (`PROFILES`, `profileFor`, the entry-form
-  switches in Settings); date, length, instructor, remarks.
-- **9f3. GA**: typed total, or from block times or hobbs; hobbs and tach (DESIGN §4.2), the
+- **9f2. Ground training** — **done**; DESIGN §5 "step 9f2". A fifth profile, `ground`; date,
+  length, instructor, remarks; sessions in the round-trip test.
+- **9f3. GA** — **next**: typed total, or from block times or hobbs; hobbs and tach (DESIGN §4.2), the
   previous hobbs-in offered as the next hobbs-out; passengers when switched on.
 - **9f4. Instruction given**: student, PIC = dual given = total, and the level-of-instruction
   ticks (Private, Instrument, Commercial) that replace the `DG-` custom durations, imported

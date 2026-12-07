@@ -11,7 +11,7 @@ import {
 } from './index';
 
 describe('profiles', () => {
-  it('describe every part of the form for each of the four', () => {
+  it('describe every part of the form for each of the five', () => {
     expect(Object.keys(PROFILES)).toEqual([...PROFILE_IDS]);
     for (const id of PROFILE_IDS) {
       expect(Object.keys(PROFILES[id].fields).sort()).toEqual([...FORM_FIELDS].sort());
@@ -38,6 +38,14 @@ describe('profiles', () => {
       expect(isShown(sim, f)).toBe(false);
     }
     expect(sim.deriveNight).toBe(false);
+  });
+
+  it('give a ground session its length, an instructor and remarks, with nothing to switch', () => {
+    const ground = PROFILES.ground;
+    expect(ground.kind).toBe('ground');
+    expect(isShown(ground, 'crewInstruction')).toBe(true);
+    expect(FORM_FIELDS.filter((f) => isShown(ground, f))).toEqual(['crewInstruction']);
+    expect(FORM_FIELDS.some((f) => isOptional(ground, f))).toBe(false);
   });
 
   it('let instruction given fill PIC and dual given from the total', () => {
@@ -75,5 +83,6 @@ describe('profileFor', () => {
     expect(profileFor(makeEntry({ rule: '91' }))).toBe('ga');
     expect(profileFor(makeEntry({ durations: { dualGiven: 60 } }))).toBe('instruction');
     expect(profileFor(makeEntry({ kind: 'simulator' }))).toBe('simulator');
+    expect(profileFor(makeEntry({ kind: 'ground', rule: '91' }))).toBe('ground');
   });
 });

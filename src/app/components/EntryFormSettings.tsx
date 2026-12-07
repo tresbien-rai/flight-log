@@ -50,6 +50,7 @@ export function EntryFormSettings() {
         {PROFILE_IDS.map((id) => {
           const profile = PROFILES[id];
           const optional = FORM_FIELDS.filter((f) => isOptional(profile, f));
+          if (optional.length === 0) return null;
           return (
             <fieldset key={id} className="settings-subgroup">
               <legend className="settings-item-title">{profile.label}</legend>

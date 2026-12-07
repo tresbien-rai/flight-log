@@ -272,6 +272,24 @@ describe('finishDraft for the other profiles', () => {
     const result = finishDraft(empty, ctx);
     expect(!result.ok && result.problems.map((p) => p.field)).toEqual(['deviceId', 'simulator']);
   });
+
+  it('makes a ground session with its length only, and no aircraft or airports', () => {
+    const draft = newDraft('ground', '2026-06-30');
+    expect(draft.fields).toEqual({
+      kind: 'ground',
+      date: '2026-06-30',
+      source: { kind: 'manual' },
+    });
+    draft.fields = { ...draft.fields, durations: { groundTraining: 90 } };
+    const { entry } = finished(finishDraft(draft, ctx));
+    expect(entry).toMatchObject({
+      kind: 'ground',
+      rule: 'other',
+      durations: { total: 0, groundTraining: 90, pic: 0 },
+    });
+    const result = finishDraft(newDraft('ground', '2026-06-30'), ctx);
+    expect(!result.ok && result.problems.map((p) => p.field)).toEqual(['groundTraining']);
+  });
 });
 
 describe('nextLeg and returnTrip', () => {
