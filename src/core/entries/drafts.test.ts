@@ -263,6 +263,34 @@ describe('finishDraft for the other profiles', () => {
     expect(entry).toMatchObject({ totalSource: 'hobbs', durations: { total: 78, pic: 78 } });
   });
 
+  it('prefers the hobbs to block times on a GA flight, and refuses a typed total against it', () => {
+    const draft = newDraft('ga', '2026-06-30');
+    draft.fields = {
+      ...draft.fields,
+      from: 'KOGD',
+      airframeId: 'a1',
+      out: '2026-06-30T16:00Z',
+      in: '2026-06-30T17:30Z',
+      hobbsOut: 12340,
+      hobbsIn: 12353,
+    };
+    expect(finished(finishDraft(draft, ctx)).entry).toMatchObject({
+      totalSource: 'hobbs',
+      durations: { total: 78 },
+    });
+    const typed = { ...draft, fields: { ...draft.fields, durations: { total: 90 } } };
+    const result = finishDraft(typed, ctx);
+    expect(!result.ok && result.problems.map((p) => p.field)).toEqual(['total']);
+    const agrees = { ...draft, fields: { ...draft.fields, durations: { total: 78 } } };
+    expect(finished(finishDraft(agrees, ctx)).entry.totalSource).toBe('hobbs');
+    // An airline leg still takes its total from block times.
+    const airline = { ...draft, profile: 'airline' as const };
+    expect(finished(finishDraft(airline, ctx)).entry).toMatchObject({
+      totalSource: 'block',
+      durations: { total: 90 },
+    });
+  });
+
   it('makes a simulator session with no total and no airports', () => {
     const draft = newDraft('simulator', '2026-06-30');
     draft.fields = { ...draft.fields, deviceId: 'dev:CRJ FFS', durations: { simulator: 240 } };

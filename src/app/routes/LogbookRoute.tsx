@@ -227,7 +227,7 @@ function LogbookView({ logbook, bookId }: { logbook: Logbook; bookId: BookId }) 
         : undefined,
       cannotEdit: editable
         ? undefined
-        : 'Only airline legs, simulator sessions and ground sessions can be edited so far. GA and instruction entries get their own forms next.',
+        : 'Flights where you gave instruction cannot be edited yet: they get their own form next.',
       onDelete: () => deleteEntry(store, entry.id, new Date().toISOString()),
       onRestore: () => restoreEntry(store, entry.id, new Date().toISOString()),
     };

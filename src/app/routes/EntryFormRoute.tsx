@@ -7,6 +7,7 @@ import {
   blockMinutes,
   CLOCK_KEYS,
   clockView,
+  formatMeter,
   newDraft,
   nextLeg,
   returnTrip,
@@ -25,7 +26,13 @@ import {
   type EntryEventKind,
   type Seat,
 } from '@core/model';
-import { completeProfileSettings, isShown, PROFILES, type ProfileId } from '@core/profiles';
+import {
+  completeProfileSettings,
+  isShown,
+  profileFor,
+  PROFILES,
+  type ProfileId,
+} from '@core/profiles';
 import { formatHM } from '@core/time';
 import { saveEntry, type SaveOutcome } from '@storage/index';
 import { FlightNumberText } from '../components/FlightNumberText';
@@ -42,6 +49,8 @@ import {
   formFromEntry,
   FORM_PROFILES,
   hasForm,
+  startingProfile,
+  switchableProfiles,
   typedDurationsFor,
   withBlockTotal,
   type FormContext,
@@ -70,6 +79,8 @@ const APPROACH_LABELS: Partial<Record<ApproachType, string>> = {
 const approachLabel = (t: ApproachType) => APPROACH_LABELS[t] ?? t;
 const QUICK_APPROACHES: ApproachType[] = ['ILS', 'RNAV-GPS', 'VISUAL'];
 const DURATION_LABELS: Record<TypedDuration, string> = {
+  total: 'Total',
+  solo: 'Solo',
   night: 'Night',
   actualInstrument: 'Actual instrument',
   simulatedInstrument: 'Simulated instrument',
@@ -88,6 +99,10 @@ const CREW_ROLES: { value: CrewRole; label: string }[] = [
   { value: 'instructor', label: 'Instructor' },
   { value: 'other', label: 'Other' },
 ];
+const METERS = [
+  ['hobbs', 'Hobbs', 'hobbsOut', 'hobbsIn'],
+  ['tach', 'Tach', 'tachOut', 'tachIn'],
+] as const;
 const DEVICE_LEVELS: { value: DeviceLevel; label: string }[] = [
   { value: 'FFS', label: 'Full flight simulator (FFS)' },
   { value: 'FTD', label: 'Flight training device (FTD)' },
@@ -97,6 +112,7 @@ const DEVICE_LEVELS: { value: DeviceLevel; label: string }[] = [
 /** What the profile switch and the title call each kind of entry. */
 const PROFILE_NAMES: Partial<Record<ProfileId, { switch: string; title: string }>> = {
   airline: { switch: 'Airline leg', title: 'New airline leg' },
+  ga: { switch: 'GA', title: 'New GA flight' },
   simulator: { switch: 'Simulator', title: 'New simulator session' },
   ground: { switch: 'Ground', title: 'New ground session' },
 };
@@ -247,10 +263,15 @@ function EntryForm({ editId }: { editId?: string }) {
           ? as === 'return'
             ? returnTrip(previous)
             : nextLeg(previous)
-          : newDraft('airline', date, employmentOn(employment, date));
+          : newDraft(startingProfile(employment, date), date, employmentOn(employment, date));
         setState(formFromDraft(draft, ctx, { clockMode }));
       },
-      () => setState(formFromDraft(newDraft('airline', todayIso()), ctx, { clockMode })),
+      () =>
+        setState(
+          formFromDraft(newDraft(startingProfile(employment, todayIso()), todayIso()), ctx, {
+            clockMode,
+          }),
+        ),
     );
   }, [loaded, after, as, logbook, employment, ctx, clockMode, store, editId, editing, editable]);
 
@@ -285,7 +306,7 @@ function EntryForm({ editId }: { editId?: string }) {
       ? 'That entry is not in My logbook.'
       : editing.deletedAt !== undefined
         ? 'That entry has been deleted.'
-        : 'Only airline legs, simulator sessions and ground sessions can be edited so far. GA and instruction entries get their own forms next.';
+        : 'Flights where you gave instruction cannot be edited yet: they get their own form next.';
     return (
       <div className="screen">
         <div className="screen-inner">
@@ -349,6 +370,28 @@ function EntryForm({ editId }: { editId?: string }) {
       : e.kind === 'ground'
         ? `${longDate(e.date)} · Ground training · ${formatHM(e.durations.groundTraining)}`
         : `${longDate(e.date)} · ${e.from}–${e.to} · ${formatHM(e.durations.total)}`;
+  /**
+   * An edited flight taken to another flight profile: its rule changes (back to the entry's own
+   * when it returns to the entry's profile) and the form starts again from the entry.
+   */
+  const withProfile = (next: ProfileId) => {
+    if (!editing) return;
+    setConfirmType(false);
+    const rule =
+      next === profileFor(editing)
+        ? editing.rule
+        : next === 'airline'
+          ? job?.rule === '121' || job?.rule === '135'
+            ? job.rule
+            : '121'
+          : (PROFILES[next].rule ?? editing.rule);
+    const opened = formFromEntry({ ...editing, rule }, ctx, { clockMode });
+    setState(
+      rule === editing.rule
+        ? opened
+        : { ...opened, editing: { entry: editing, loaded: opened.editing!.loaded } },
+    );
+  };
   /** A new entry of another kind: the date stays, the rest starts afresh. */
   const switchTo = (next: ProfileId) => {
     setConfirmType(false);
@@ -377,7 +420,27 @@ function EntryForm({ editId }: { editId?: string }) {
   // An edited entry's typed total that the block times disagree with, and the edit using them.
   const blockFix = withBlockTotal(state);
   const block = preview ? blockMinutes(preview) : undefined;
-  const typedTotal = blockFix && block !== undefined && preview?.durations.total !== block;
+  const typedTotal =
+    profile.totalFrom === 'block' &&
+    blockFix &&
+    block !== undefined &&
+    preview?.durations.total !== block;
+  const typesTotal = loggedFields.includes('total');
+  const showsFlightNumber = shows('flightNumber') || state.flightNumber.trim() !== '';
+  const showsTimes =
+    shows('blockTimes') || CLOCK_KEYS.some((k) => (state.times[k] ?? '').trim() !== '');
+  const showsMeters = METERS.some(
+    ([meter, , outKey, inKey]) => shows(meter) || state[outKey] || state[inKey],
+  );
+  const showsSeat = shows('seat') || (state.seat !== '' && state.seat !== profile.seat);
+  const landingsNow: LandingCounts = {
+    dayTakeoffs: preview?.dayTakeoffs ?? 0,
+    nightTakeoffs: preview?.nightTakeoffs ?? 0,
+    dayFullStop: preview?.landings.dayFullStop ?? 0,
+    nightFullStop: preview?.landings.nightFullStop ?? 0,
+    dayTouchAndGo: preview?.landings.dayTouchAndGo ?? 0,
+    nightTouchAndGo: preview?.landings.nightTouchAndGo ?? 0,
+  };
 
   const setTime = (key: ClockKey, text: string) =>
     update({ times: { ...state.times, [key]: text } });
@@ -386,14 +449,7 @@ function EntryForm({ editId }: { editId?: string }) {
     update({ clockMode: mode });
   };
   const setLandings = (patch: Partial<LandingCounts>) => {
-    const base: LandingCounts = state.landings ?? {
-      dayTakeoffs: preview?.dayTakeoffs ?? 0,
-      nightTakeoffs: preview?.nightTakeoffs ?? 0,
-      dayFullStop: preview?.landings.dayFullStop ?? 0,
-      nightFullStop: preview?.landings.nightFullStop ?? 0,
-      dayTouchAndGo: preview?.landings.dayTouchAndGo ?? 0,
-      nightTouchAndGo: preview?.landings.nightTouchAndGo ?? 0,
-    };
+    const base: LandingCounts = state.landings ?? landingsNow;
     update({ landings: { ...base, ...patch } });
   };
 
@@ -589,6 +645,21 @@ function EntryForm({ editId }: { editId?: string }) {
             ))}
           </div>
         ) : null}
+        {editing && switchableProfiles(state.profile).length > 1 ? (
+          <div className="segmented entry-profile" role="radiogroup" aria-label="Kind of flight">
+            {switchableProfiles(state.profile).map((p) => (
+              <label key={p} className={`segment${state.profile === p ? ' is-on' : ''}`}>
+                <input
+                  type="radio"
+                  name="profile"
+                  checked={state.profile === p}
+                  onChange={() => withProfile(p)}
+                />
+                {PROFILE_NAMES[p]?.switch ?? PROFILES[p].label}
+              </label>
+            ))}
+          </div>
+        ) : null}
         {editing ? (
           <p className="muted">
             {longDate(editing.date)}
@@ -635,7 +706,7 @@ function EntryForm({ editId }: { editId?: string }) {
             </button>
           </p>
         ) : null}
-        {employment.length === 0 && isFlight ? (
+        {employment.length === 0 && state.profile === 'airline' ? (
           <p className="muted">
             Tip: add your job in Settings → Employment, and the flight number, rule and seat fill in
             for you.
@@ -655,22 +726,24 @@ function EntryForm({ editId }: { editId?: string }) {
                     onChange={(e) => update({ date: e.target.value })}
                   />
                 </label>
-                <div className="entry-field">
-                  <label className="field">
-                    Flight number
-                    <input
-                      className="input"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      placeholder={job ? '5123' : 'SKW5123'}
-                      value={state.flightNumber}
-                      aria-describedby="flightNumber-error"
-                      onChange={(e) => update({ flightNumber: e.target.value })}
-                    />
-                  </label>
-                  <FieldError problems={shownProblems} field="flightNumber" />
-                </div>
-                {partners.length > 0 ? (
+                {showsFlightNumber ? (
+                  <div className="entry-field">
+                    <label className="field">
+                      Flight number
+                      <input
+                        className="input"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        placeholder={job ? '5123' : 'SKW5123'}
+                        value={state.flightNumber}
+                        aria-describedby="flightNumber-error"
+                        onChange={(e) => update({ flightNumber: e.target.value })}
+                      />
+                    </label>
+                    <FieldError problems={shownProblems} field="flightNumber" />
+                  </div>
+                ) : null}
+                {showsFlightNumber && partners.length > 0 ? (
                   <label className="field">
                     Sold as
                     <select
@@ -806,95 +879,155 @@ function EntryForm({ editId }: { editId?: string }) {
               ) : null}
             </Section>
 
-            <Section title="Times">
-              <div className="segmented" role="radiogroup" aria-label="Times are typed in">
-                {(['utc', 'local'] as const).map((m) => (
-                  <label key={m} className={`segment${state.clockMode === m ? ' is-on' : ''}`}>
-                    <input
-                      type="radio"
-                      name="clock-mode"
-                      checked={state.clockMode === m}
-                      onChange={() => setMode(m)}
-                    />
-                    {m === 'utc' ? 'UTC' : 'Local'}
-                  </label>
-                ))}
-              </div>
-              <div className="entry-times">
-                {CLOCK_KEYS.map((key) => {
-                  const instant =
-                    preview?.[key] ?? (evaluation.draft.fields[key] as string | undefined);
-                  const tz =
-                    key === 'out' || key === 'off'
-                      ? fromAirport?.tz
-                      : (toAirport ?? fromAirport)?.tz;
-                  const view = instant ? clockView(instant, state.date, tz) : undefined;
-                  const other =
-                    view && state.clockMode === 'utc'
-                      ? view.local
-                        ? `${view.local} local${dayMark(view.localDay)}`
-                        : undefined
-                      : view
-                        ? `${view.utc}Z${dayMark(view.utcDay)}`
-                        : undefined;
+            {showsTimes || showsMeters ? (
+              <Section title="Times">
+                {showsTimes ? (
+                  <>
+                    <div className="segmented" role="radiogroup" aria-label="Times are typed in">
+                      {(['utc', 'local'] as const).map((m) => (
+                        <label
+                          key={m}
+                          className={`segment${state.clockMode === m ? ' is-on' : ''}`}
+                        >
+                          <input
+                            type="radio"
+                            name="clock-mode"
+                            checked={state.clockMode === m}
+                            onChange={() => setMode(m)}
+                          />
+                          {m === 'utc' ? 'UTC' : 'Local'}
+                        </label>
+                      ))}
+                    </div>
+                    <div className="entry-times">
+                      {CLOCK_KEYS.map((key) => {
+                        const instant =
+                          preview?.[key] ?? (evaluation.draft.fields[key] as string | undefined);
+                        const tz =
+                          key === 'out' || key === 'off'
+                            ? fromAirport?.tz
+                            : (toAirport ?? fromAirport)?.tz;
+                        const view = instant ? clockView(instant, state.date, tz) : undefined;
+                        const other =
+                          view && state.clockMode === 'utc'
+                            ? view.local
+                              ? `${view.local} local${dayMark(view.localDay)}`
+                              : undefined
+                            : view
+                              ? `${view.utc}Z${dayMark(view.utcDay)}`
+                              : undefined;
+                        return (
+                          <div key={key} className="entry-field entry-time">
+                            <label className="field">
+                              {CLOCK_LABELS[key]}
+                              <input
+                                aria-describedby={`${key}-other ${key}-error`}
+                                className="input"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                maxLength={5}
+                                placeholder={state.clockMode === 'utc' ? 'hhmm Z' : 'hhmm'}
+                                value={state.times[key] ?? ''}
+                                onChange={(e) => setTime(key, e.target.value)}
+                              />
+                            </label>
+                            <span id={`${key}-other`} className="muted entry-hint">
+                              {other ?? ' '}
+                            </span>
+                            <FieldError problems={shownProblems} field={key} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {preview && block !== undefined ? (
+                      <p className="entry-hint">
+                        Block {formatHM(block)}
+                        {preview.date !== state.date
+                          ? ` · dated ${longDate(preview.date)} (local at departure)`
+                          : ''}
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+                {METERS.filter(
+                  ([meter, , outKey, inKey]) => shows(meter) || state[outKey] || state[inKey],
+                ).map(([meter, label, outKey, inKey]) => {
+                  const offered = evaluation.previous[inKey];
+                  const out = preview?.[outKey];
+                  const end = preview?.[inKey];
                   return (
-                    <div key={key} className="entry-field entry-time">
-                      <label className="field">
-                        {CLOCK_LABELS[key]}
-                        <input
-                          aria-describedby={`${key}-other ${key}-error`}
-                          className="input"
-                          inputMode="numeric"
-                          autoComplete="off"
-                          maxLength={5}
-                          placeholder={state.clockMode === 'utc' ? 'hhmm Z' : 'hhmm'}
-                          value={state.times[key] ?? ''}
-                          onChange={(e) => setTime(key, e.target.value)}
-                        />
-                      </label>
-                      <span id={`${key}-other`} className="muted entry-hint">
-                        {other ?? ' '}
-                      </span>
-                      <FieldError problems={shownProblems} field={key} />
+                    <div key={meter}>
+                      <div className="entry-grid">
+                        {(
+                          [
+                            [outKey, `${label} out`, offered],
+                            [inKey, `${label} in`, undefined],
+                          ] as const
+                        ).map(([key, text, placeholder]) => (
+                          <div key={key} className="entry-field">
+                            <label className="field">
+                              {text}
+                              <input
+                                aria-describedby={`${key}-error`}
+                                className="input"
+                                inputMode="decimal"
+                                autoComplete="off"
+                                placeholder={
+                                  placeholder === undefined ? '1234.5' : formatMeter(placeholder)
+                                }
+                                value={state[key]}
+                                onChange={(e) => update({ [key]: e.target.value })}
+                              />
+                            </label>
+                            <FieldError problems={shownProblems} field={key} />
+                          </div>
+                        ))}
+                      </div>
+                      {out !== undefined && end !== undefined && end >= out ? (
+                        <p className="entry-hint">
+                          {label} {formatMeter(end - out)} ({formatHM((end - out) * 6)})
+                          {offered !== undefined && !state[outKey].trim()
+                            ? `, from ${formatMeter(offered)}, where the last flight ended`
+                            : ''}
+                        </p>
+                      ) : null}
                     </div>
                   );
                 })}
-              </div>
-              {preview ? (
-                <p className="entry-hint">
-                  Block {formatHM(preview.durations.total)}
-                  {preview.date !== state.date
-                    ? ` · dated ${longDate(preview.date)} (local at departure)`
-                    : ''}
-                </p>
-              ) : null}
-            </Section>
+              </Section>
+            ) : null}
 
             <Section title="Flying">
-              <div className="entry-grid">
-                <div className="segmented" role="radiogroup" aria-label="Seat">
-                  {(['PIC', 'SIC'] as Seat[]).map((s) => (
-                    <label key={s} className={`segment${state.seat === s ? ' is-on' : ''}`}>
+              {showsSeat || shows('pilotFlying') ? (
+                <div className="entry-grid">
+                  {showsSeat ? (
+                    <div className="segmented" role="radiogroup" aria-label="Seat">
+                      {(['PIC', 'SIC'] as Seat[]).map((s) => (
+                        <label key={s} className={`segment${state.seat === s ? ' is-on' : ''}`}>
+                          <input
+                            type="radio"
+                            name="seat"
+                            checked={state.seat === s}
+                            onChange={() => update({ seat: s })}
+                          />
+                          {s === 'PIC' ? 'Captain (PIC)' : 'First officer (SIC)'}
+                        </label>
+                      ))}
+                    </div>
+                  ) : null}
+                  {shows('pilotFlying') ? (
+                    <label className="check">
                       <input
-                        type="radio"
-                        name="seat"
-                        checked={state.seat === s}
-                        onChange={() => update({ seat: s })}
+                        type="checkbox"
+                        checked={state.pilotFlying}
+                        onChange={(e) => update({ pilotFlying: e.target.checked, landings: null })}
                       />
-                      {s === 'PIC' ? 'Captain (PIC)' : 'First officer (SIC)'}
+                      <span>I was pilot flying</span>
                     </label>
-                  ))}
+                  ) : null}
                 </div>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={state.pilotFlying}
-                    onChange={(e) => update({ pilotFlying: e.target.checked, landings: null })}
-                  />
-                  <span>I was pilot flying</span>
-                </label>
-              </div>
-              {state.landings === null ? (
+              ) : null}
+              {state.landings === null && profile.pilotFlyingSetsLandings ? (
                 <p className="entry-hint">
                   {preview
                     ? totalLandings(preview.landings) +
@@ -929,20 +1062,22 @@ function EntryForm({ editId }: { editId?: string }) {
                         type="number"
                         min={0}
                         inputMode="numeric"
-                        value={state.landings?.[key] ?? 0}
+                        value={state.landings?.[key] ?? landingsNow[key]}
                         onChange={(e) =>
                           setLandings({ [key]: Math.max(0, Number(e.target.value) || 0) })
                         }
                       />
                     </label>
                   ))}
-                  <button
-                    type="button"
-                    className="btn btn-link"
-                    onClick={() => update({ landings: null })}
-                  >
-                    Work them out again
-                  </button>
+                  {profile.pilotFlyingSetsLandings ? (
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      onClick={() => update({ landings: null })}
+                    >
+                      Work them out again
+                    </button>
+                  ) : null}
                 </div>
               )}
               <FieldError problems={shownProblems} field="takeoffsLandings" />
@@ -1237,6 +1372,9 @@ function EntryForm({ editId }: { editId?: string }) {
                   ...(shows('crewCabin') || c.role === 'cabin'
                     ? [{ value: 'cabin' as CrewRole, label: 'Flight attendant' }]
                     : []),
+                  ...(shows('passengers') || c.role === 'passenger'
+                    ? [{ value: 'passenger' as CrewRole, label: 'Passenger' }]
+                    : []),
                 ].map((r) => (
                   <option key={r.value} value={r.value}>
                     {r.label}
@@ -1254,7 +1392,7 @@ function EntryForm({ editId }: { editId?: string }) {
             </div>
           ))}
           <div className="actions">
-            {isFlight || shows('crewPilots') ? (
+            {shows('crewPilots') ? (
               <button
                 type="button"
                 className="btn"
@@ -1288,6 +1426,15 @@ function EntryForm({ editId }: { editId?: string }) {
                 + Flight attendant
               </button>
             ) : null}
+            {shows('passengers') ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => update({ crew: [...state.crew, { name: '', role: 'passenger' }] })}
+              >
+                + Passenger
+              </button>
+            ) : null}
           </div>
         </Section>
 
@@ -1295,11 +1442,13 @@ function EntryForm({ editId }: { editId?: string }) {
           <Section title="Time logged">
             {isFlight ? (
               <p className="muted entry-hint">
-                Worked out from the times, seat and airports. Type over any of them to change it.
+                {typesTotal
+                  ? 'Type the total, or it comes from the hobbs or block times. The rest follow from it; type over any of them to change it.'
+                  : 'Worked out from the times, seat and airports. Type over any of them to change it.'}
               </p>
             ) : null}
             <div className="entry-counts">
-              {isFlight ? (
+              {isFlight && !typesTotal ? (
                 <div className="field">
                   Total
                   <span className="entry-value">
@@ -1430,7 +1579,7 @@ function EntryForm({ editId }: { editId?: string }) {
                 ? plural(shownProblems.length, 'thing', 'things') + ' to fix'
                 : preview
                   ? isFlight
-                    ? `${formatHM(preview.durations.total)} block`
+                    ? `${formatHM(preview.durations.total)} ${typesTotal ? 'total' : 'block'}`
                     : `${formatHM(preview.durations[lengthField])} session`
                   : ''}
             </span>

@@ -10,6 +10,8 @@ import {
   formFromDraft,
   formFromEntry,
   hasForm,
+  startingProfile,
+  switchableProfiles,
   withBlockTotal,
   runwayOf,
   type FormContext,
@@ -602,7 +604,10 @@ describe('simulator sessions', () => {
   it('knows which entries have a form', () => {
     const flight = makeEntry({ rule: '121' });
     expect(hasForm(flight)).toBe(true);
-    expect(hasForm({ ...flight, rule: '91' })).toBe(false);
+    expect(hasForm({ ...flight, rule: '91' })).toBe(true);
+    expect(
+      hasForm({ ...flight, rule: '91', durations: { ...flight.durations, dualGiven: 60 } }),
+    ).toBe(false);
     expect(hasForm({ ...flight, kind: 'simulator' })).toBe(true);
     expect(hasForm({ ...flight, kind: 'ground', rule: '91' })).toBe(true);
   });
@@ -660,5 +665,138 @@ describe('ground sessions', () => {
       rule: '91',
       remarks: 'Ground lesson',
     });
+  });
+});
+
+describe('GA flights', () => {
+  const C172 = makeAirframe({
+    id: 'af:N12345',
+    registrations: [{ value: 'N12345' }],
+    configurations: [{ value: 'C172' }],
+  });
+  const earlier = makeEntry({
+    id: 'm-1',
+    date: '2026-06-28',
+    rule: '91',
+    airframeId: 'af:N12345',
+    hobbsOut: 12330,
+    hobbsIn: 12345,
+    tachOut: 9800,
+    tachIn: 9812,
+    totalSource: 'hobbs',
+  });
+  const gaBook = makeLogbook({
+    ...logbook,
+    aircraftTypes: [...logbook.aircraftTypes, makeType({ id: 'C172' })],
+    airframes: [...logbook.airframes, C172],
+    entries: [earlier],
+  });
+  const gaCtx: FormContext = { ...ctx, logbook: gaBook };
+
+  function gaForm(overrides: Partial<FormState> = {}): FormState {
+    return {
+      ...formFromDraft(newDraft('ga', '2026-06-30'), gaCtx, { clockMode: 'utc' }),
+      from: 'slc',
+      to: 'lax',
+      landings: {
+        dayTakeoffs: 1,
+        nightTakeoffs: 0,
+        dayFullStop: 1,
+        nightFullStop: 0,
+        dayTouchAndGo: 0,
+        nightTouchAndGo: 0,
+      },
+      ...overrides,
+    };
+  }
+
+  it('starts in the aircraft last flown GA, under Part 91 whatever the job', () => {
+    const state = formFromDraft(newDraft('ga', '2026-06-30'), gaCtx, { clockMode: 'utc' });
+    expect(state).toMatchObject({ profile: 'ga', tail: 'N12345', seat: 'PIC' });
+    expect(state.base.rule).toBe('91');
+    expect(state.base.operatorId).toBeUndefined();
+  });
+
+  it('makes a flight from a typed total, which PIC and cross-country follow', () => {
+    const result = evaluateForm(gaForm({ durations: { total: '1.5' } }), gaCtx, ids);
+    expect(result.problems).toEqual([]);
+    const entry = result.finished.ok ? result.finished.entry : undefined;
+    expect(entry).toMatchObject({
+      rule: '91',
+      airframeId: 'af:N12345',
+      totalSource: 'typed',
+      durations: { total: 90, pic: 90 },
+      dayTakeoffs: 1,
+      landings: { dayFullStop: 1 },
+    });
+    expect(entry?.operatorId).toBeUndefined();
+    expect(entry?.flightNumber).toBeUndefined();
+  });
+
+  it('offers the readings the last flight ended on, and works the total out from the hobbs', () => {
+    const result = evaluateForm(gaForm({ hobbsIn: '1236.8', tachIn: '981.9' }), gaCtx, ids);
+    expect(result.previous).toEqual({ hobbsIn: 12345, tachIn: 9812 });
+    expect(result.problems).toEqual([]);
+    expect(result.finished.ok && result.finished.entry).toMatchObject({
+      hobbsOut: 12345,
+      hobbsIn: 12368,
+      tachOut: 9812,
+      tachIn: 9819,
+      totalSource: 'hobbs',
+      durations: { total: 138 },
+    });
+  });
+
+  it('refuses a typed total the hobbs readings disagree with, and a reading it cannot read', () => {
+    const disagrees = evaluateForm(
+      gaForm({ hobbsOut: '1234.5', hobbsIn: '1236.0', durations: { total: '2:00' } }),
+      gaCtx,
+      ids,
+    );
+    expect(disagrees.problems.map((p) => p.field)).toEqual(['total']);
+    const unread = evaluateForm(gaForm({ hobbsIn: '12a' }), gaCtx, ids);
+    expect(unread.problems.map((p) => p.field)).toContain('hobbsIn');
+  });
+
+  it('gives back an imported flight with a typed total unchanged, and changes only what was changed', () => {
+    const imported = makeEntry({
+      id: 'lt:4',
+      date: '2026-06-29',
+      rule: '91',
+      airframeId: 'af:N12345',
+      from: 'KSLC',
+      to: 'KLAX',
+      hobbsOut: 12345,
+      hobbsIn: 12360,
+      totalSource: 'typed',
+      durations: { ...makeEntry().durations, total: 84, pic: 84, crossCountry: 84 },
+      remarks: 'Pattern work',
+      source: { kind: 'import', batchId: 'logten' },
+    });
+    const book = makeLogbook({ ...gaBook, entries: [earlier, imported] });
+    const editCtx = { ...gaCtx, logbook: book };
+    const state = formFromEntry(imported, editCtx, { clockMode: 'utc' });
+    expect(state).toMatchObject({
+      profile: 'ga',
+      hobbsOut: '1234.5',
+      hobbsIn: '1236.0',
+      durations: { total: '1:24' },
+    });
+    expect(evaluateForm(state, editCtx, ids).unchanged).toBe(true);
+    const edited = evaluateForm({ ...state, remarks: 'Pattern work, gusty' }, editCtx, ids);
+    expect(edited.finished.ok && edited.finished.entry).toEqual({
+      ...imported,
+      remarks: 'Pattern work, gusty',
+      updatedAt: ids.now,
+    });
+  });
+
+  it('starts from the job, and switches only between forms of the same kind', () => {
+    expect(startingProfile([JOB], '2026-06-30')).toBe('airline');
+    expect(startingProfile([JOB], '2020-01-01')).toBe('ga');
+    expect(startingProfile([], '2026-06-30')).toBe('ga');
+    expect(startingProfile([{ ...JOB, rule: '91' }], '2026-06-30')).toBe('ga');
+    expect(switchableProfiles('ga')).toEqual(['airline', 'ga']);
+    expect(switchableProfiles('simulator')).toEqual(['simulator']);
   });
 });
