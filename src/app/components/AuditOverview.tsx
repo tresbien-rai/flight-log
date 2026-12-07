@@ -93,6 +93,8 @@ function Proposal({ proposal, actions }: { proposal: RuleProposal; actions: Over
   );
 }
 
+const BUILD_NOTES = new Set(['flight-numbers-converted', 'linked-typed', 'linked-differs']);
+
 export function AuditOverview({
   audit,
   proposals,
@@ -120,6 +122,8 @@ export function AuditOverview({
     ).length;
   const totals = auditTotals(audit.a.records, audit.b.records, resolution);
   const openCount = open.fields + open.matches + open.orphans + resolution.openRules;
+  /** What the last build did with flight numbers and flights typed here (step 9g). */
+  const buildNotes = (main?.notes ?? []).filter((n) => BUILD_NOTES.has(n.code));
   const decided = [...decidedRules(resolution)].sort((x, y) => (x[0] < y[0] ? -1 : 1));
 
   const lastDecision = decisions.reduce(
@@ -409,10 +413,18 @@ export function AuditOverview({
         ) : (
           <p>Not built yet.</p>
         )}
+        {main && buildNotes.length > 0 ? (
+          <ul className="detail-note" aria-label="When it was built">
+            {buildNotes.map((n, i) => (
+              <li key={i}>{n.message}</li>
+            ))}
+          </ul>
+        ) : null}
         {main ? (
           <p className="detail-note">
             Rebuilding replaces only the flights that came from the two exports. Flights you typed
-            in this app, and your corrections to imported flights, are kept.
+            in this app, and your corrections to imported flights, are kept; a flight you typed that
+            is also in an export counts once, as you typed it.
           </p>
         ) : null}
         {openCount > 0 ? (

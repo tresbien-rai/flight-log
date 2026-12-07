@@ -350,6 +350,23 @@ describe('audit screen', () => {
     expect((await store.loadBook('main'))!.entries).toHaveLength(6);
     expect(screen.getByRole('button', { name: 'Rebuild my logbook' })).toBeInTheDocument();
 
+    // A flight typed here that is also in the exports counts once, as typed.
+    const exported = (await store.loadBook('main'))!.entries[0]!;
+    await store.putInBook(
+      'main',
+      { entries: [{ ...exported, id: 'm-typed', source: { kind: 'manual' } }] },
+      '2026-01-01T00:00:00Z',
+    );
+    await user.click(screen.getByRole('button', { name: 'Rebuild my logbook' }));
+    expect(
+      await screen.findByText(
+        '1 entry typed here is also in the exports: it is kept, and the imported one left out.',
+      ),
+    ).toBeInTheDocument();
+    const rebuilt = (await store.loadBook('main'))!.entries;
+    expect(rebuilt).toHaveLength(6);
+    expect(rebuilt.find((e) => e.id === 'm-typed')?.linkedImportId).toBe(exported.id);
+
     await user.click(screen.getByRole('button', { name: 'Open my logbook' }));
     expect(await screen.findByRole('combobox', { name: 'Book' })).toHaveValue('main');
   });

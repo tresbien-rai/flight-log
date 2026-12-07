@@ -2,7 +2,14 @@
  * Glue between the stored files and decisions and the pure audit steps in core.
  * See docs/DESIGN.md §7.
  */
+import {
+  airlineDirectory,
+  completeAirlines,
+  completeEmployment,
+  convertEntryFlightNumbers,
+} from '@core/airlines';
 import type { AirportLookup } from '@core/airports';
+import { linkTypedToImported } from '@core/entries';
 import {
   COLUMN_PRESETS,
   importForeFlight,
@@ -86,7 +93,12 @@ export function reresolve(
  * that was already in `main` keeps its creation time and acknowledged findings. Entries typed
  * in this app are kept as they are, with the people and aircraft they name; corrections to
  * imported entries are kept apart and still apply (see `entries.ts`).
+ *
+ * Imported marketing flight numbers are converted by the pilot's employment, and an imported
+ * entry for a flight also typed here is left out, the typed entry linked to it (step 9g).
  */
+const hours = (minutes: number) => (minutes / 60).toFixed(1);
+
 export async function writeMainBook(
   store: LogbookStore,
   audit: Audit,
@@ -94,20 +106,75 @@ export async function writeMainBook(
 ): Promise<BookInfo> {
   const { logbook, notes } = toMergedLogbook(audit.resolution, audit, { airports: deps.airports });
   const now = deps.now();
-  const old = await store.loadBook('main');
+  const [old, employment, airlines] = await Promise.all([
+    store.loadBook('main'),
+    store.loadProfileDoc('employment').then(completeEmployment),
+    store.loadProfileDoc('airlines').then(completeAirlines),
+  ]);
   const previous = new Map(old?.entries.map((e) => [e.id, e]));
-  const merged = logbook.entries.map((e) => {
-    const before = previous.get(e.id);
-    return {
-      ...e,
-      createdAt: before?.createdAt ?? now,
-      updatedAt: now,
-      acknowledged: before?.acknowledged ?? [],
-    };
-  });
+
+  const converted = convertEntryFlightNumbers(
+    logbook.entries,
+    employment,
+    airlineDirectory(airlines),
+  );
+  if (converted.converted > 0) {
+    notes.push({
+      code: 'flight-numbers-converted',
+      message:
+        converted.converted === 1
+          ? '1 marketing flight number was converted to an operating number by your employment.'
+          : `${converted.converted} marketing flight numbers were converted to operating numbers by your employment.`,
+    });
+  }
+
+  // A flight typed here that also came in an export counts once: as typed.
   const typed = (old?.entries ?? []).filter((e) => e.source.kind !== 'import');
+  const links = linkTypedToImported(converted.entries, typed);
+  const linkedImports = new Map([...links].map(([typedId, importedId]) => [importedId, typedId]));
+  const typedById = new Map(typed.map((e) => [e.id, e]));
+  for (const e of converted.entries) {
+    const typedId = linkedImports.get(e.id);
+    const mine = typedId === undefined ? undefined : typedById.get(typedId);
+    if (!mine || mine.durations.total === e.durations.total) continue;
+    notes.push({
+      code: 'linked-differs',
+      entryId: mine.id,
+      message: `${mine.date} ${mine.from ?? ''}${mine.to ? `–${mine.to}` : ''}${mine.flightNumber ? ` (${mine.flightNumber})` : ''}: typed here as ${hours(mine.durations.total)} h, exported as ${hours(e.durations.total)} h. The typed entry is kept.`,
+    });
+  }
+  if (links.size > 0) {
+    notes.push({
+      code: 'linked-typed',
+      message:
+        links.size === 1
+          ? '1 entry typed here is also in the exports: it is kept, and the imported one left out.'
+          : `${links.size} entries typed here are also in the exports: they are kept, and the imported ones left out.`,
+    });
+  }
+
+  const merged = converted.entries
+    .filter((e) => !linkedImports.has(e.id))
+    .map((e) => {
+      const before = previous.get(e.id);
+      return {
+        ...e,
+        createdAt: before?.createdAt ?? now,
+        updatedAt: now,
+        acknowledged: before?.acknowledged ?? [],
+      };
+    });
   const mergedIds = new Set(merged.map((e) => e.id));
-  const kept = typed.filter((e) => !mergedIds.has(e.id));
+  const kept = typed
+    .filter((e) => !mergedIds.has(e.id))
+    .map((e) => {
+      const link = links.get(e.id);
+      if (link === e.linkedImportId) return e;
+      const next = { ...e };
+      if (link === undefined) delete next.linkedImportId;
+      else next.linkedImportId = link;
+      return next;
+    });
   const missing = <T extends { id: string }>(
     have: readonly T[],
     from: readonly T[] | undefined,

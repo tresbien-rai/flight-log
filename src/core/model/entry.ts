@@ -187,6 +187,12 @@ export interface Entry {
   createdAt: string;
   updatedAt: string;
   deletedAt?: string;
+  /**
+   * On an entry typed in this app: the imported entry for the same flight, from an export made
+   * while logging in parallel. That one is left out of My logbook, so the flight counts once
+   * (DESIGN §5, "Switching over").
+   */
+  linkedImportId?: string;
 }
 
 export function zeroDurations(): Durations {

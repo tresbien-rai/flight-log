@@ -424,6 +424,13 @@ export function EntryDetail({
 
           <RowSection title="Custom fields" rows={customRows} />
 
+          {entry.linkedImportId ? (
+            <p className="muted">
+              Also in an export: the exported copy is left out of My logbook, so this flight counts
+              once, as typed here.
+            </p>
+          ) : null}
+
           {entry.remarks ? (
             <Section title="Remarks">
               <p className="remarks">{entry.remarks}</p>
@@ -449,7 +456,9 @@ export function EntryDetail({
                     Delete this entry? It stops counting in totals and reports.
                     {entry.source.kind === 'import'
                       ? ' It stays in the exports; rebuilding My logbook keeps it deleted.'
-                      : ''}
+                      : entry.linkedImportId
+                        ? ' The same flight is in an export: rebuilding My logbook then brings that one in.'
+                        : ''}
                   </p>
                   <div className="actions">
                     <button

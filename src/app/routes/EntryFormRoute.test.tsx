@@ -813,4 +813,13 @@ describe('the GA form', () => {
       instructionLevels: ['instrument'],
     });
   });
+
+  it('says when a typed flight is also in an export', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithCessna([{ ...EARLIER, linkedImportId: 'ff:9' }]);
+    renderApp(store, '/entry/m-1');
+    expect(await screen.findByText(/Also in an export/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete…' }));
+    expect(screen.getByText(/rebuilding My logbook then brings that one in/)).toBeInTheDocument();
+  });
 });
