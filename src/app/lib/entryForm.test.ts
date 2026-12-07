@@ -607,7 +607,7 @@ describe('simulator sessions', () => {
     expect(hasForm({ ...flight, rule: '91' })).toBe(true);
     expect(
       hasForm({ ...flight, rule: '91', durations: { ...flight.durations, dualGiven: 60 } }),
-    ).toBe(false);
+    ).toBe(true);
     expect(hasForm({ ...flight, kind: 'simulator' })).toBe(true);
     expect(hasForm({ ...flight, kind: 'ground', rule: '91' })).toBe(true);
   });
@@ -791,12 +791,64 @@ describe('GA flights', () => {
     });
   });
 
+  it('makes an instruction flight: PIC and dual given follow the total, levels in order', () => {
+    const state: FormState = {
+      ...formFromDraft(newDraft('instruction', '2026-06-30'), gaCtx, { clockMode: 'utc' }),
+      from: 'slc',
+      durations: { total: '1.2' },
+      levels: ['commercial', 'private'],
+      crew: [{ name: 'Pat Example', role: 'student' }],
+    };
+    expect(state.tail).toBe('N12345');
+    const result = evaluateForm(state, gaCtx, ids);
+    expect(result.problems).toEqual([]);
+    expect(result.finished.ok && result.finished.entry).toMatchObject({
+      rule: '91',
+      durations: { total: 72, pic: 72, dualGiven: 72 },
+      instructionLevels: ['private', 'commercial'],
+      crew: [{ personId: 'p:example pat', role: 'student' }],
+    });
+    const none = evaluateForm({ ...state, levels: [] }, gaCtx, ids);
+    expect(none.finished.ok && none.finished.entry.instructionLevels).toBeUndefined();
+    const noDual = evaluateForm(
+      { ...state, durations: { total: '1.2', dualGiven: '0' } },
+      gaCtx,
+      ids,
+    );
+    expect(noDual.problems.map((p) => p.field)).toEqual(['dualGiven']);
+  });
+
+  it('gives back an imported instruction flight unchanged, and changes only its levels', () => {
+    const imported = makeEntry({
+      id: 'ff:12',
+      date: '2026-06-29',
+      rule: '91',
+      airframeId: 'af:N12345',
+      from: 'KSLC',
+      to: 'KSLC',
+      durations: { ...makeEntry().durations, total: 84, pic: 84, dualGiven: 84 },
+      instructionLevels: ['instrument'],
+      source: { kind: 'import', batchId: 'foreflight' },
+    });
+    const book = makeLogbook({ ...gaBook, entries: [earlier, imported] });
+    const editCtx = { ...gaCtx, logbook: book };
+    const state = formFromEntry(imported, editCtx, { clockMode: 'utc' });
+    expect(state).toMatchObject({ profile: 'instruction', levels: ['instrument'] });
+    expect(evaluateForm(state, editCtx, ids).unchanged).toBe(true);
+    const more = evaluateForm({ ...state, levels: ['instrument', 'private'] }, editCtx, ids);
+    expect(more.finished.ok && more.finished.entry).toEqual({
+      ...imported,
+      instructionLevels: ['private', 'instrument'],
+      updatedAt: ids.now,
+    });
+  });
+
   it('starts from the job, and switches only between forms of the same kind', () => {
     expect(startingProfile([JOB], '2026-06-30')).toBe('airline');
     expect(startingProfile([JOB], '2020-01-01')).toBe('ga');
     expect(startingProfile([], '2026-06-30')).toBe('ga');
     expect(startingProfile([{ ...JOB, rule: '91' }], '2026-06-30')).toBe('ga');
-    expect(switchableProfiles('ga')).toEqual(['airline', 'ga']);
+    expect(switchableProfiles('ga')).toEqual(['airline', 'ga', 'instruction']);
     expect(switchableProfiles('simulator')).toEqual(['simulator']);
   });
 });

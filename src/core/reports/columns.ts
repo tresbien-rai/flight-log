@@ -20,6 +20,21 @@ const BUILT_IN: Record<BuiltInColumn, { label: string; short: string; unit: Colu
   actualInstrument: { label: 'Actual instrument', short: 'Actual inst', unit: 'minutes' },
   simulatedInstrument: { label: 'Simulated instrument', short: 'Sim inst', unit: 'minutes' },
   dualGiven: { label: 'Dual given', short: 'Dual given', unit: 'minutes' },
+  dualGivenPrivate: {
+    label: 'Dual given, private pilot students',
+    short: 'DG-PPL',
+    unit: 'minutes',
+  },
+  dualGivenInstrument: {
+    label: 'Dual given, instrument students',
+    short: 'DG-IRA',
+    unit: 'minutes',
+  },
+  dualGivenCommercial: {
+    label: 'Dual given, commercial students',
+    short: 'DG-CPL',
+    unit: 'minutes',
+  },
   dualReceived: { label: 'Dual received', short: 'Dual rcvd', unit: 'minutes' },
   solo: { label: 'Solo', short: 'Solo', unit: 'minutes' },
   picNight: { label: 'Night as pilot in command', short: 'PIC night', unit: 'minutes' },

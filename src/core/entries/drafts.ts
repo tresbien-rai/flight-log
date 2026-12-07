@@ -93,6 +93,8 @@ function carried(previous: Entry): DraftFields {
     source: { kind: 'manual' },
     crew: previous.crew.map((c) => ({ ...c })),
   };
+  // An instructor's next flight is usually with the same student, towards the same rating.
+  if (previous.instructionLevels) fields.instructionLevels = [...previous.instructionLevels];
   for (const key of ['airframeId', 'deviceId', 'seat', 'operatorId', 'marketingCarrier'] as const) {
     if (previous[key] !== undefined) (fields as Record<string, unknown>)[key] = previous[key];
   }

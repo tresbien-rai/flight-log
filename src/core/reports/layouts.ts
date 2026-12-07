@@ -162,11 +162,20 @@ function readLookBacks(v: unknown, fallback: LookBack[]): LookBack[] {
   );
 }
 
+/** Columns that were custom fields once and are built in now (step 9f4). */
+const RENAMED: Record<string, ColumnId> = {
+  'custom:dualGivenPPL': 'dualGivenPrivate',
+  'custom:dualGivenIRA': 'dualGivenInstrument',
+  'custom:dualGivenCPL': 'dualGivenCommercial',
+};
+
 function readSection(v: unknown, fallback: SectionLayout): SectionLayout {
   if (!isRecord(v)) return fallback;
   return {
     on: typeof v.on === 'boolean' ? v.on : fallback.on,
-    columns: Array.isArray(v.columns) ? (strings(v.columns) as ColumnId[]) : fallback.columns,
+    columns: Array.isArray(v.columns)
+      ? strings(v.columns).map((c) => RENAMED[c] ?? (c as ColumnId))
+      : fallback.columns,
     hiddenRows: strings(v.hiddenRows),
   };
 }

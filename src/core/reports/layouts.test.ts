@@ -46,6 +46,21 @@ describe('completeLayout', () => {
     expect(layout.asOf).toBeUndefined();
     expect(Object.keys(layout.sections)).toEqual([...SECTION_IDS]);
   });
+
+  it('reads the old dual-given custom columns as the built-in level columns', () => {
+    const layout = completeLayout({
+      ...FULL_LAYOUT,
+      sections: {
+        ...FULL_LAYOUT.sections,
+        types: { on: true, columns: ['total', 'custom:dualGivenPPL', 'custom:dualGivenCPL'] },
+      },
+    });
+    expect(layout.sections.types.columns).toEqual([
+      'total',
+      'dualGivenPrivate',
+      'dualGivenCommercial',
+    ]);
+  });
 });
 
 describe('completeNamedLayouts', () => {

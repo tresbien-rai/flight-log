@@ -18,6 +18,8 @@ import {
 import { formatName } from '@core/importers';
 import {
   APPROACH_TYPES,
+  INSTRUCTION_LEVEL_NAMES,
+  INSTRUCTION_LEVELS,
   totalLandings,
   type ApproachType,
   type CrewRole,
@@ -81,6 +83,7 @@ const QUICK_APPROACHES: ApproachType[] = ['ILS', 'RNAV-GPS', 'VISUAL'];
 const DURATION_LABELS: Record<TypedDuration, string> = {
   total: 'Total',
   solo: 'Solo',
+  dualGiven: 'Dual given',
   night: 'Night',
   actualInstrument: 'Actual instrument',
   simulatedInstrument: 'Simulated instrument',
@@ -113,6 +116,7 @@ const DEVICE_LEVELS: { value: DeviceLevel; label: string }[] = [
 const PROFILE_NAMES: Partial<Record<ProfileId, { switch: string; title: string }>> = {
   airline: { switch: 'Airline leg', title: 'New airline leg' },
   ga: { switch: 'GA', title: 'New GA flight' },
+  instruction: { switch: 'Instruction', title: 'New instruction flight' },
   simulator: { switch: 'Simulator', title: 'New simulator session' },
   ground: { switch: 'Ground', title: 'New ground session' },
 };
@@ -306,7 +310,7 @@ function EntryForm({ editId }: { editId?: string }) {
       ? 'That entry is not in My logbook.'
       : editing.deletedAt !== undefined
         ? 'That entry has been deleted.'
-        : 'Flights where you gave instruction cannot be edited yet: they get their own form next.';
+        : 'This entry cannot be edited here.';
     return (
       <div className="screen">
         <div className="screen-inner">
@@ -341,6 +345,7 @@ function EntryForm({ editId }: { editId?: string }) {
   const profile = PROFILES[state.profile];
   const isFlight = profile.kind === 'flight';
   const isSimulator = profile.kind === 'simulator';
+  const isInstruction = state.profile === 'instruction';
   /** A session's length: simulator time, or ground training. */
   const lengthField = isSimulator ? 'simulator' : 'groundTraining';
   const loggedFields = typedDurationsFor(state.profile).filter((f) => f !== lengthField);
@@ -371,23 +376,33 @@ function EntryForm({ editId }: { editId?: string }) {
         ? `${longDate(e.date)} · Ground training · ${formatHM(e.durations.groundTraining)}`
         : `${longDate(e.date)} · ${e.from}–${e.to} · ${formatHM(e.durations.total)}`;
   /**
-   * An edited flight taken to another flight profile: its rule changes (back to the entry's own
-   * when it returns to the entry's profile) and the form starts again from the entry.
+   * An edited flight taken to another flight profile: its rule changes, and its dual given
+   * (all of it on the instruction form, none elsewhere), and the form starts again from the
+   * entry. Back on the entry's own profile, the entry is as it was.
    */
   const withProfile = (next: ProfileId) => {
     if (!editing) return;
     setConfirmType(false);
-    const rule =
-      next === profileFor(editing)
-        ? editing.rule
-        : next === 'airline'
+    let moved: Entry = editing;
+    if (next !== profileFor(editing)) {
+      const rule =
+        next === 'airline'
           ? job?.rule === '121' || job?.rule === '135'
             ? job.rule
             : '121'
           : (PROFILES[next].rule ?? editing.rule);
-    const opened = formFromEntry({ ...editing, rule }, ctx, { clockMode });
+      // An instruction flight is one with dual given: the whole flight, until typed otherwise.
+      const d = editing.durations;
+      moved = {
+        ...editing,
+        rule,
+        durations: { ...d, dualGiven: next === 'instruction' ? d.total : 0 },
+      };
+      if (next !== 'instruction') delete moved.instructionLevels;
+    }
+    const opened = formFromEntry(moved, ctx, { clockMode });
     setState(
-      rule === editing.rule
+      moved === editing
         ? opened
         : { ...opened, editing: { entry: editing, loaded: opened.editing!.loaded } },
     );
@@ -1335,6 +1350,33 @@ function EntryForm({ editId }: { editId?: string }) {
           </Section>
         ) : null}
 
+        {isInstruction ? (
+          <Section title="Instruction given">
+            <div className="actions" role="group" aria-label="Towards">
+              {INSTRUCTION_LEVELS.map((level) => (
+                <label key={level} className="check">
+                  <input
+                    type="checkbox"
+                    checked={state.levels.includes(level)}
+                    onChange={(e) =>
+                      update({
+                        levels: e.target.checked
+                          ? [...state.levels, level]
+                          : state.levels.filter((l) => l !== level),
+                      })
+                    }
+                  />
+                  <span>{INSTRUCTION_LEVEL_NAMES[level]}</span>
+                </label>
+              ))}
+            </div>
+            <p className="muted entry-hint">
+              What the dual given was towards. Single- or multi-engine, land or sea comes from the
+              aircraft’s type.
+            </p>
+          </Section>
+        ) : null}
+
         <Section title={isFlight ? 'Crew' : 'People'}>
           <datalist id="entry-people">
             {people.map((p) => (
@@ -1375,6 +1417,9 @@ function EntryForm({ editId }: { editId?: string }) {
                   ...(shows('passengers') || c.role === 'passenger'
                     ? [{ value: 'passenger' as CrewRole, label: 'Passenger' }]
                     : []),
+                  ...(isInstruction || c.role === 'student'
+                    ? [{ value: 'student' as CrewRole, label: 'Student' }]
+                    : []),
                 ].map((r) => (
                   <option key={r.value} value={r.value}>
                     {r.label}
@@ -1408,7 +1453,15 @@ function EntryForm({ editId }: { editId?: string }) {
                 + Pilot
               </button>
             ) : null}
-            {shows('crewInstruction') ? (
+            {isInstruction ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => update({ crew: [...state.crew, { name: '', role: 'student' }] })}
+              >
+                + Student
+              </button>
+            ) : shows('crewInstruction') ? (
               <button
                 type="button"
                 className="btn"
@@ -1443,7 +1496,7 @@ function EntryForm({ editId }: { editId?: string }) {
             {isFlight ? (
               <p className="muted entry-hint">
                 {typesTotal
-                  ? 'Type the total, or it comes from the hobbs or block times. The rest follow from it; type over any of them to change it.'
+                  ? `Type the total, or it comes from the hobbs or block times. ${isInstruction ? 'PIC and dual given follow it' : 'The rest follow from it'}; type over any of them to change it.`
                   : 'Worked out from the times, seat and airports. Type over any of them to change it.'}
               </p>
             ) : null}

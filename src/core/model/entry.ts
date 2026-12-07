@@ -80,6 +80,18 @@ export type CrewRole =
   | 'cabin'
   | 'other';
 
+/**
+ * What instruction given was towards: a private pilot, instrument or commercial student.
+ * Single- or multi-engine, land or sea comes from the aircraft's type (DESIGN §5, "Fields").
+ */
+export const INSTRUCTION_LEVELS = ['private', 'instrument', 'commercial'] as const;
+export type InstructionLevel = (typeof INSTRUCTION_LEVELS)[number];
+export const INSTRUCTION_LEVEL_NAMES: Record<InstructionLevel, string> = {
+  private: 'Private',
+  instrument: 'Instrument',
+  commercial: 'Commercial',
+};
+
 export interface CrewMember {
   personId: string;
   role: CrewRole;
@@ -160,6 +172,11 @@ export interface Entry {
   events?: EntryEvent[];
 
   crew: CrewMember[];
+  /**
+   * On a flight with dual given: the levels it was towards, in `INSTRUCTION_LEVELS` order.
+   * Absent when none is ticked.
+   */
+  instructionLevels?: InstructionLevel[];
   /** Keyed by custom field id. */
   custom: Record<string, CustomValue>;
   remarks?: string;

@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9f3 done (the GA form). Next: 9f4, the instruction form.
+Last updated: milestone 9, step 9f done (all five forms; 9f4 was the instruction form). Next: 9g, the importer.
 
 ## State
 
@@ -18,7 +18,7 @@ Last updated: milestone 9, step 9f3 done (the GA form). Next: 9f4, the instructi
 | 6 Aircraft management       | done                                |
 | 7 Experience report         | done                                |
 | 8 Drive sync + backups      | done (merge of two devices after 9) |
-| 9 Manual entry              | in progress: 9a–9f3 done, 9f4 next  |
+| 9 Manual entry              | in progress: 9a–9f done, 9g next    |
 | 10 Export to the apps       | not started (see DESIGN §11)        |
 
 - **Branch:** `main` exists and is what Railway deploys. Work happens on a branch and reaches
@@ -104,8 +104,9 @@ App:
 - No manual light/dark switch; it follows the device.
 - Going to Import and back loses the current filters.
 - In the phone-size entry sheet, Escape and the arrow keys do nothing.
-- Flights with dual given cannot be edited or followed by Next leg until the instruction form
-  (9f4). Any entry of My logbook can be deleted.
+- A My logbook built before step 9f4 keeps the DG-PPL / DG-IRA / DG-CPL values in `custom`, so
+  its flights show no level ticks and the report's DG columns read zero until **Rebuild my
+  logbook** (Audit) moves them into the ticks. Corrections are kept.
 - A new GA flight's landings start at zero: nothing works them out, as the PF tick does on the
   airline form.
 - The profile switch while editing starts the form again from the entry, so changes typed before
@@ -335,12 +336,10 @@ error is fixed; there is no override (DESIGN §6). For each 9f form, in `src/app
 add the profile to `FORM_PROFILES` (and `PROFILE_NAMES` in the route), list the entry fields the
 form fills in `formKeys` (the rest is carried in `base`), add its inputs to `KEPT`, its typed
 durations to `typedDurationsFor`, and check its entries in `entryForm.roundtrip.test.ts`, which
-runs every fixture flight that is not instruction through the GA form and, forced to Part 121,
-through the airline form. The
-detail's "cannot be edited yet" text (`LogbookRoute`, `EntryFormRoute`) goes once every profile
-has a form.
+runs every fixture flight through its own form (GA or instruction) and, forced to Part 121,
+every flight but instruction through the airline form.
 
-**9f. The other profiles** — **in progress** (9f1–9f3 done). Decided with the pilot on 2026-12-06 (DESIGN §5, "Decided
+**9f. The other profiles** — **done**. Decided with the pilot on 2026-12-06 (DESIGN §5, "Decided
 with the pilot for step 9f"): five profiles, ground training being the fifth; a profile switch at
 the top of the form, starting from the employer on the date (Next leg and Return trip keep the
 previous profile; an edit switches only between the flight profiles); no lesson type; a new
@@ -356,11 +355,12 @@ entries and for editing:
   from hobbs or block times; hobbs and tach with the previous readings offered; passengers when
   switched on; Airline leg / GA switch while editing; fixture flights through the GA form in the
   round-trip test.
-- **9f4. Instruction given** — **next**: student, PIC = dual given = total, and the level-of-instruction
-  ticks (Private, Instrument, Commercial) that replace the `DG-` custom durations, imported
-  values included. The "cannot be edited yet" text goes with this slice.
+- **9f4. Instruction given** — **done**; DESIGN §5 "step 9f4". Student; PIC and dual given follow
+  the total; the level-of-instruction ticks (`Entry.instructionLevels`), which replace the `DG-`
+  custom durations on import and as built-in report columns; Airline leg / GA / Instruction
+  switch while editing. Every entry can now be edited.
 
-**9g. Importer:** convert marketing flight numbers in imports by employment; recognise a
+**9g. Importer** — **next**: convert marketing flight numbers in imports by employment; recognise a
 flight typed here that later arrives in an export (while logging in parallel), and link
 rather than duplicate.
 

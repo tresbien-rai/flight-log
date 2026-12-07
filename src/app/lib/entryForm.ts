@@ -39,6 +39,7 @@ import {
 import { nameKey, parseName } from '@core/importers';
 import {
   DURATION_FIELDS,
+  INSTRUCTION_LEVELS,
   valueOn,
   type Airframe,
   type Approach,
@@ -49,6 +50,7 @@ import {
   type Entry,
   type EntryKind,
   type EntryEvent,
+  type InstructionLevel,
   type Logbook,
   type Person,
   type Seat,
@@ -94,8 +96,20 @@ export const GA_DURATIONS = [
   'solo',
 ] as const satisfies readonly DurationField[];
 
+/** Durations typed on the instruction form: PIC and dual given follow the total. */
+export const INSTRUCTION_DURATIONS = [
+  'total',
+  'pic',
+  'dualGiven',
+  'night',
+  'crossCountry',
+  'actualInstrument',
+  'simulatedInstrument',
+] as const satisfies readonly DurationField[];
+
 export type TypedDuration =
   | (typeof TYPED_DURATIONS)[number]
+  | (typeof INSTRUCTION_DURATIONS)[number]
   | (typeof SIMULATOR_DURATIONS)[number]
   | (typeof GROUND_DURATIONS)[number]
   | (typeof GA_DURATIONS)[number];
@@ -105,6 +119,7 @@ export function typedDurationsFor(profile: ProfileId): readonly TypedDuration[] 
   const kind = PROFILES[profile].kind;
   if (kind === 'simulator') return SIMULATOR_DURATIONS;
   if (kind === 'ground') return GROUND_DURATIONS;
+  if (profile === 'instruction') return INSTRUCTION_DURATIONS;
   return profile === 'airline' ? TYPED_DURATIONS : GA_DURATIONS;
 }
 
@@ -112,7 +127,13 @@ export function typedDurationsFor(profile: ProfileId): readonly TypedDuration[] 
  * The profiles that have a form so far (DESIGN §5, step 9f): the others' entries cannot be
  * made or edited here yet.
  */
-export const FORM_PROFILES: readonly ProfileId[] = ['airline', 'ga', 'simulator', 'ground'];
+export const FORM_PROFILES: readonly ProfileId[] = [
+  'airline',
+  'ga',
+  'instruction',
+  'simulator',
+  'ground',
+];
 
 /** Profiles an entry of one kind can be moved between while it is edited. */
 export function switchableProfiles(profile: ProfileId): ProfileId[] {
@@ -204,6 +225,8 @@ export interface FormState {
   approaches: ApproachRow[];
   events: EntryEvent[];
   crew: CrewRow[];
+  /** On the instruction form: the levels ticked. */
+  levels: InstructionLevel[];
   /** Typed over what is worked out; blank keeps the worked-out value. */
   durations: Partial<Record<TypedDuration, string>>;
   holds: string;
@@ -251,8 +274,9 @@ export interface FormEvaluation {
 /** Parts of the form a saved draft from before they existed lacks. */
 const LATER_PARTS: Pick<
   FormState,
-  'device' | 'deviceLevel' | 'deviceType' | 'hobbsOut' | 'hobbsIn' | 'tachOut' | 'tachIn'
+  'device' | 'deviceLevel' | 'deviceType' | 'hobbsOut' | 'hobbsIn' | 'tachOut' | 'tachIn' | 'levels'
 > = {
+  levels: [],
   device: '',
   deviceLevel: '',
   deviceType: '',
@@ -497,6 +521,10 @@ export function evaluateForm(
     } else fields.holds = holds;
   }
   if (isFlight && state.route.trim()) fields.route = state.route.trim();
+  if (fills.has('instructionLevels')) {
+    const levels = INSTRUCTION_LEVELS.filter((l) => state.levels.includes(l));
+    if (levels.length > 0) fields.instructionLevels = levels;
+  }
   if (state.remarks.trim()) fields.remarks = state.remarks.trim();
 
   // Crew: people the book knows, and new ones.
@@ -580,6 +608,12 @@ export function evaluateForm(
       !newFrame &&
       !typeChange &&
       !newDev;
+  }
+  if (state.profile === 'instruction' && finished.ok && finished.entry.durations.dualGiven <= 0) {
+    problems.push({
+      field: 'dualGiven',
+      message: 'An instruction flight has dual given: type it, or take the flight to GA.',
+    });
   }
   // A new tail or device without its type or level is already said; not "missing" as well.
   const saidAlready = (field: string) =>
@@ -691,6 +725,7 @@ const KEPT: readonly {
   { inputs: ['route'], keys: ['route'], problems: () => false },
   { inputs: ['remarks'], keys: ['remarks'], problems: () => false },
   { inputs: ['crew'], keys: ['crew'], problems: () => false },
+  { inputs: ['levels'], keys: ['instructionLevels'], problems: () => false },
 ];
 
 /** Parts of an entry the airline form fills in itself; the rest is carried in `base`. */
@@ -753,11 +788,18 @@ const GA_KEYS = [
   'tachIn',
 ] as const satisfies readonly (keyof Entry)[];
 
+/** The instruction form adds the levels of instruction to the GA form's parts. */
+const INSTRUCTION_KEYS = [
+  ...GA_KEYS,
+  'instructionLevels',
+] as const satisfies readonly (keyof Entry)[];
+
 /** Parts of an entry the form for this profile fills in; the rest is carried in `base`. */
 function formKeys(profile: ProfileId): readonly (keyof Entry)[] {
   const kind: EntryKind = PROFILES[profile].kind;
   if (kind === 'simulator') return SIMULATOR_KEYS;
   if (kind === 'ground') return GROUND_KEYS;
+  if (profile === 'instruction') return INSTRUCTION_KEYS;
   return profile === 'airline' ? FLIGHT_KEYS : GA_KEYS;
 }
 
@@ -834,6 +876,7 @@ export function formFromEntry(
       const person = people.get(c.personId);
       return { name: person?.name ?? c.personId.replace(/^p:/, ''), role: c.role };
     }),
+    levels: [...(entry.instructionLevels ?? [])],
     durations: {},
     holds: entry.holds > 0 && entry.kind !== 'ground' ? String(entry.holds) : '',
     route: isFlight ? (entry.route ?? '') : '',
@@ -941,14 +984,14 @@ function checkEntry(
 /** The aircraft of the latest flight on or before `date` that takes this profile. */
 function lastFlown(
   logbook: Logbook | undefined,
-  profile: ProfileId,
+  profiles: readonly ProfileId[],
   date: string,
 ): string | undefined {
   let last: Entry | undefined;
   for (const e of logbook?.entries ?? []) {
     if (e.kind !== 'flight' || !e.airframeId || e.deletedAt !== undefined || e.date > date)
       continue;
-    if (profileFor(e) !== profile) continue;
+    if (!profiles.includes(profileFor(e))) continue;
     if (!last || `${e.date} ${e.out ?? ''}` > `${last.date} ${last.out ?? ''}`) last = e;
   }
   return last?.airframeId;
@@ -962,9 +1005,12 @@ export function formFromDraft(
 ): FormState {
   const f = draft.fields;
   const date = f.date ?? '';
-  // A new GA flight starts in the aircraft last flown under that profile (DESIGN §5).
+  // A new GA or instruction flight starts in the aircraft last flown GA or instructing
+  // (DESIGN §5).
+  const light: readonly ProfileId[] = ['ga', 'instruction'];
   const airframeId =
-    f.airframeId ?? (draft.profile === 'ga' ? lastFlown(ctx.logbook, 'ga', date) : undefined);
+    f.airframeId ??
+    (light.includes(draft.profile) ? lastFlown(ctx.logbook, light, date) : undefined);
   const frame = airframeId ? ctx.logbook?.airframes.find((a) => a.id === airframeId) : undefined;
   const device = f.deviceId ? ctx.logbook?.devices.find((d) => d.id === f.deviceId) : undefined;
   const people = new Map(ctx.logbook?.people.map((p) => [p.id, p]));
@@ -1002,6 +1048,7 @@ export function formFromDraft(
       const person = people.get(c.personId);
       return { name: person?.name ?? c.personId.replace(/^p:/, ''), role: c.role };
     }),
+    levels: [...(f.instructionLevels ?? [])],
     durations: {},
     holds: '',
     route: '',
