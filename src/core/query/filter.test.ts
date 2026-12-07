@@ -38,6 +38,8 @@ const e2 = makeEntry({
   route: 'SADDE6 KENNO',
   crew: [{ personId: 'p1', role: 'PIC' }],
   remarks: 'Bumpy ride, Diverted',
+  flagged: true,
+  marks: ['checkride'],
 });
 const e3 = makeEntry({
   id: 'e3',
@@ -46,6 +48,7 @@ const e3 = makeEntry({
   airframeId: undefined,
   deviceId: 'd1',
   crew: [{ personId: 'p2', role: 'instructor' }],
+  marks: ['flight-review', 'ipc'],
 });
 const e4 = makeEntry({ id: 'e4', date: '' });
 const deleted = makeEntry({ id: 'e5', deletedAt: '2025-01-01T00:00Z' });
@@ -104,6 +107,14 @@ describe('filterEntries', () => {
     expect(run({ onlyFlagged: false })).toEqual(['e1', 'e2', 'e3', 'e4']);
   });
 
+  it("filters by the pilot's flag and by event marks, any of them", () => {
+    expect(run({ marks: ['flagged'] })).toEqual(['e2']);
+    expect(run({ marks: ['ipc'] })).toEqual(['e3']);
+    expect(run({ marks: ['checkride', 'flight-review'] })).toEqual(['e2', 'e3']);
+    expect(run({ marks: ['pic-check'] })).toEqual([]);
+    expect(run({ marks: [] })).toEqual(['e1', 'e2', 'e3', 'e4']);
+  });
+
   it('keeps only listed entries, never deleted ones; an empty list keeps nothing', () => {
     expect(run({ entryIds: ['e3', 'e1', 'e5'] })).toEqual(['e1', 'e3']);
     expect(run({ entryIds: [] })).toEqual([]);
@@ -124,6 +135,11 @@ describe('filterEntries', () => {
 
     it('matches the device name for simulator entries', () => {
       expect(run({ text: 'sim' })).toEqual(['e3']);
+    });
+
+    it('matches event marks by name', () => {
+      expect(run({ text: 'checkride' })).toEqual(['e2']);
+      expect(run({ text: 'proficiency' })).toEqual(['e3']);
     });
 
     it('matches crew names and remarks', () => {
@@ -173,6 +189,7 @@ describe('isEmptyFilter', () => {
         typeIds: [],
         seats: [],
         onlyFlagged: false,
+        marks: [],
       }),
     ).toBe(true);
     expect(isEmptyFilter({ dateFrom: '', dateTo: '' })).toBe(true);
@@ -183,6 +200,7 @@ describe('isEmptyFilter', () => {
     { dateFrom: '2025-01-01' },
     { dateTo: '2025-01-01' },
     { rules: ['91' as const] },
+    { marks: ['flagged' as const] },
     { kinds: ['flight' as const] },
     { typeIds: ['t1'] },
     { seats: ['PIC' as const] },

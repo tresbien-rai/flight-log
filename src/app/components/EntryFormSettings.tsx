@@ -26,7 +26,9 @@ export const FIELD_LABELS: Record<FormField, string> = {
   crewPilots: 'Other pilots',
   crewCabin: 'Flight attendants',
   crewInstruction: 'Instructor, student or examiner',
-  passengers: 'Passengers',
+  passengers: 'Passengers by name',
+  passengerCount: 'Passenger count',
+  marks: 'Flight review, IPC, checkride and 61.58 marks',
   custom: 'Your custom fields',
 };
 

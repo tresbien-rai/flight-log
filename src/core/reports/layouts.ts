@@ -167,6 +167,8 @@ const RENAMED: Record<string, ColumnId> = {
   'custom:dualGivenPPL': 'dualGivenPrivate',
   'custom:dualGivenIRA': 'dualGivenInstrument',
   'custom:dualGivenCPL': 'dualGivenCommercial',
+  'custom:passengerCount': 'passengerCount',
+  'custom:flag': 'flagged',
 };
 
 function readSection(v: unknown, fallback: SectionLayout): SectionLayout {

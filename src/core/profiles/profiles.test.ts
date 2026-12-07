@@ -31,6 +31,15 @@ describe('profiles', () => {
     expect(airline.followTotal).toEqual(['seat', 'crossCountry']);
   });
 
+  it('show passenger count on airline legs by default, and let GA switch it on', () => {
+    expect(isShown(PROFILES.airline, 'passengerCount')).toBe(true);
+    expect(isOptional(PROFILES.airline, 'passengerCount')).toBe(true);
+    expect(isShown(PROFILES.ga, 'passengerCount')).toBe(false);
+    expect(isShown(PROFILES.ga, 'passengerCount', { ga: { passengerCount: true } })).toBe(true);
+    expect(isShown(PROFILES.instruction, 'passengerCount')).toBe(false);
+    expect(isOptional(PROFILES.ground, 'marks')).toBe(false);
+  });
+
   it('give a simulator session no airports, landings or flight number', () => {
     const sim = PROFILES.simulator;
     expect(sim.kind).toBe('simulator');

@@ -14,6 +14,8 @@ export const COLUMN_PRESETS: Record<SourceId, Record<string, ColumnMapping>> = {
     flight_customTime3: { custom: 'dualGivenPPL', type: 'duration' },
     flight_customTime10: { duration: 'crossCountry50' },
     flight_paxCount: { custom: 'passengerCount', type: 'count' },
+    flight_review: { custom: 'flightReview', type: 'toggle' },
+    flight_instrumentProficiencyCheck: { custom: 'ipc', type: 'toggle' },
   },
   foreflight: {
     'XC (50NM)': { duration: 'crossCountry50' },
@@ -23,6 +25,11 @@ export const COLUMN_PRESETS: Record<SourceId, Record<string, ColumnMapping>> = {
     'DG-CPL': { custom: 'dualGivenCPL', type: 'duration' },
     'Passenger Count': { custom: 'passengerCount', type: 'count' },
     Flag: { custom: 'flag', type: 'toggle' },
+    // ForeFlight's own event columns, not the pilot's.
+    'Flight Review (FAA)': { custom: 'flightReview', type: 'toggle' },
+    'IPC (FAA)': { custom: 'ipc', type: 'toggle' },
+    'Checkride (FAA)': { custom: 'checkride', type: 'toggle' },
+    'FAA 61.58 (FAA)': { custom: 'picCheck', type: 'toggle' },
   },
 };
 
@@ -40,10 +47,8 @@ export interface CustomFieldDef {
 }
 
 /**
- * This pilot's user-defined fields, the ones `COLUMN_PRESETS` fills in. The dual-given
- * columns are not among them: they become level-of-instruction ticks (`./levels.ts`).
+ * This pilot's user-defined fields. None today: what `COLUMN_PRESETS` fills in becomes
+ * built-in fields as the logbook is built (`./levels.ts`, `./builtins.ts`). Fully custom
+ * fields come later (DESIGN §5, "Fields").
  */
-export const CUSTOM_FIELDS: readonly CustomFieldDef[] = [
-  { id: 'passengerCount', label: 'Passengers', short: 'Pax', kind: 'count' },
-  { id: 'flag', label: 'Flagged', short: 'Flag', kind: 'toggle' },
-];
+export const CUSTOM_FIELDS: readonly CustomFieldDef[] = [];

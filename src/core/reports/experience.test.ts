@@ -73,6 +73,8 @@ const logbook: Logbook = makeLogbook({
       landings: { dayFullStop: 1, nightTouchAndGo: 2 },
       custom: { dgPpl: 62, pax: 2, flag: true, note: 'x' },
       instructionLevels: ['private', 'commercial'],
+      passengerCount: 2,
+      flagged: true,
     }),
     makeEntry({
       id: 'g2',
@@ -80,6 +82,7 @@ const logbook: Logbook = makeLogbook({
       airframeId: 'old',
       durations: { total: 33, pic: 33 },
       custom: { pax: 1, flag: false },
+      passengerCount: 1,
     }),
     makeEntry({
       id: 'g3',
@@ -330,6 +333,15 @@ describe('experienceReport: columns', () => {
     );
     expect(s.columns.map((c) => c.short)).toEqual(['DG-PPL', 'DG-IRA', 'DG-CPL']);
     expect(table(s)['C-172S']).toEqual([62, 0, 62]);
+  });
+
+  it('adds up passengers carried and counts flagged flights', () => {
+    const s = section(run(only({ types: ['passengerCount', 'flagged'] })), 'types');
+    expect(s.columns.map((c) => [c.short, c.unit])).toEqual([
+      ['Pax', 'count'],
+      ['Flag', 'count'],
+    ]);
+    expect(s.total?.cells.map((c) => c.value)).toEqual([3, 1]);
   });
 
   it('ignores unknown, duplicate and wrong-section columns', () => {

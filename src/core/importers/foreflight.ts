@@ -359,6 +359,10 @@ export const importForeFlight: Importer = (text: string, options?: ImportOptions
     const c = parseCustomHeader(name);
     if (c) customCols.push({ index, header: name, ...c });
   }
+  // ForeFlight's own columns that a mapping names, read the same way (its event columns).
+  const mappedCols = [...headerCols].filter(
+    ([n]) => columns[n] !== undefined && !customCols.some((c) => c.header === n),
+  );
   const approachCols = [...headerCols].filter(([n]) => /^Approach\d+$/.test(n));
   const personCols = [...headerCols].filter(([n]) => /^Person\d+$/.test(n));
 
@@ -532,6 +536,12 @@ export const importForeFlight: Importer = (text: string, options?: ImportOptions
       }
       const v = parseByBracketType(c.type, t, c.header, warn);
       if (v !== undefined) rec.custom[c.label] = v;
+    }
+
+    for (const [name, index] of mappedCols) {
+      const t = row[index];
+      if (t === undefined || t.trim() === '') continue;
+      applyMapping(columns[name]!, t, name, rec, warn);
     }
 
     out.push(rec);

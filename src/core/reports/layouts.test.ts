@@ -63,6 +63,19 @@ describe('completeLayout', () => {
   });
 });
 
+describe('completeLayout, built-in fields', () => {
+  it('reads the old passenger count and flag columns as built-in columns', () => {
+    const layout = completeLayout({
+      ...FULL_LAYOUT,
+      sections: {
+        ...FULL_LAYOUT.sections,
+        types: { on: true, columns: ['custom:passengerCount', 'custom:flag'] },
+      },
+    });
+    expect(layout.sections.types.columns).toEqual(['passengerCount', 'flagged']);
+  });
+});
+
 describe('completeNamedLayouts', () => {
   it('keeps well-formed layouts and drops the rest', () => {
     const named = completeNamedLayouts([

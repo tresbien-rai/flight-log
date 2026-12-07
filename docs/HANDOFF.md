@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9g done (flight numbers and parallel logging on import). Next: 9h, built-in fields.
+Last updated: milestone 9, step 9h done (passenger count, the flag and event marks). Next: the small additions, then milestone 9 is done.
 
 ## State
 
@@ -18,7 +18,7 @@ Last updated: milestone 9, step 9g done (flight numbers and parallel logging on 
 | 6 Aircraft management       | done                                |
 | 7 Experience report         | done                                |
 | 8 Drive sync + backups      | done (merge of two devices after 9) |
-| 9 Manual entry              | in progress: 9a–9g done, 9h next    |
+| 9 Manual entry              | in progress: 9a–9h done             |
 | 10 Export to the apps       | not started (see DESIGN §11)        |
 
 - **Branch:** `main` exists and is what Railway deploys. Work happens on a branch and reaches
@@ -106,7 +106,10 @@ App:
 - In the phone-size entry sheet, Escape and the arrow keys do nothing.
 - A My logbook built before step 9f4 keeps the DG-PPL / DG-IRA / DG-CPL values in `custom`, so
   its flights show no level ticks and the report's DG columns read zero until **Rebuild my
-  logbook** (Audit) moves them into the ticks. Corrections are kept.
+  logbook** (Audit) moves them into the ticks. Corrections are kept. The same goes for a book
+  built before step 9h and its passenger counts and flags (in `custom` until rebuilt, so the
+  Marks filter finds none of them).
+- Event marks are for finding entries only; nothing works out currency from them yet.
 - A new GA flight's landings start at zero: nothing works them out, as the PF tick does on the
   airline form.
 - The profile switch while editing starts the form again from the entry, so changes typed before
@@ -368,11 +371,13 @@ numbers converted by employment (airline flights only); a flight typed here that
 in an export is linked to it (`linkedImportId`), counted once as typed, the exported copy left
 out; the build's notes show under My logbook on the Audit screen.
 
-**9h. Built-in fields** — **next** (DESIGN §5, "Fields"): passenger count (on the airline form by default),
-the flag with a logbook filter, and event marks (flight review, IPC, checkride) as toggles for
-filtering and searching; the importers move passenger count and flag out of `custom`.
+**9h. Built-in fields** — **done**; DESIGN §5 "step 9h". Passenger count (airline form by
+default, switchable on GA), the flag, and event marks (flight review, IPC, checkride, 61.58) as
+entry fields; a Marks filter on the logbook and a match in search; report columns Pax and Flag;
+the importers' values move out of `custom` as the logbook is built, ForeFlight's own event
+columns included.
 
-**Small additions alongside:** a sync indicator in the header; a nudge after an import (and
+**Small additions** — **next**: a sync indicator in the header; a nudge after an import (and
 after "Build my logbook") that counts the entries with validation errors and opens the logbook on
 them. Today the import screen lists only file issues and conversion notes, and errors show only
 as ledger markers and under "With findings", which has no errors-only setting.

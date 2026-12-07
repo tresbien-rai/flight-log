@@ -1,7 +1,8 @@
 import { flightNumberSearchForms } from '../airlines/flightNumbers';
 import { formatFlightNumber } from '../importers/normalize/flightNumber';
 import type { Entry } from '../model';
-import type { EntryFilter, LogbookIndex } from './types';
+import { ENTRY_MARK_NAMES } from '../model';
+import type { EntryFilter, LogbookIndex, MarkFilter } from './types';
 
 const hasAny = <T>(list: readonly T[] | undefined): list is readonly T[] =>
   list !== undefined && list.length > 0;
@@ -20,8 +21,14 @@ export function isEmptyFilter(filter: EntryFilter): boolean {
     !hasAny(filter.typeIds) &&
     !hasAny(filter.seats) &&
     filter.entryIds === undefined &&
-    !filter.onlyFlagged
+    !filter.onlyFlagged &&
+    !hasAny(filter.marks)
   );
+}
+
+/** Whether an entry is flagged by the pilot or carries the mark. */
+export function hasMark(entry: Entry, mark: MarkFilter): boolean {
+  return mark === 'flagged' ? entry.flagged === true : (entry.marks?.includes(mark) ?? false);
 }
 
 function searchText(entry: Entry, index: LogbookIndex): string {
@@ -47,6 +54,7 @@ function searchText(entry: Entry, index: LogbookIndex): string {
     type?.id,
     type?.model,
     ...entry.crew.map((c) => index.person(c.personId)?.name),
+    ...(entry.marks ?? []).map((m) => ENTRY_MARK_NAMES[m]),
     entry.remarks,
   ]
     .filter((s): s is string => !!s)
@@ -62,7 +70,8 @@ export function filterEntries(
   flagged?: ReadonlySet<string>,
 ): Entry[] {
   const needles = words(filter.text);
-  const { dateFrom, dateTo, rules, kinds, typeIds, aircraftIds, seats, onlyFlagged } = filter;
+  const { dateFrom, dateTo, rules, kinds, typeIds, aircraftIds, seats, onlyFlagged, marks } =
+    filter;
   const only = filter.entryIds === undefined ? undefined : new Set(filter.entryIds);
 
   return entries.filter((entry) => {
@@ -77,6 +86,7 @@ export function filterEntries(
       if (dateTo && entry.date > dateTo) return false;
     }
     if (onlyFlagged && !(flagged?.has(entry.id) ?? false)) return false;
+    if (hasAny(marks) && !marks.some((m) => hasMark(entry, m))) return false;
     if (hasAny(aircraftIds)) {
       const id = entry.airframeId ?? entry.deviceId;
       if (id === undefined || !aircraftIds.includes(id)) return false;

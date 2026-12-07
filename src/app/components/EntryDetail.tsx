@@ -5,6 +5,7 @@ import { personName } from '../lib/names';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   DURATION_FIELDS,
+  ENTRY_MARK_NAMES,
   INSTRUCTION_LEVEL_NAMES,
   type Approach,
   type DurationField,
@@ -421,6 +422,20 @@ export function EntryDetail({
               </dl>
             </Section>
           ) : null}
+
+          <RowSection
+            title="Passengers and marks"
+            rows={[
+              ['Passengers', entry.passengerCount ? formatInt(entry.passengerCount) : undefined],
+              ['Flagged', entry.flagged ? 'Yes' : undefined],
+              [
+                'Events',
+                entry.marks?.length
+                  ? entry.marks.map((m) => ENTRY_MARK_NAMES[m]).join(', ')
+                  : undefined,
+              ],
+            ]}
+          />
 
           <RowSection title="Custom fields" rows={customRows} />
 

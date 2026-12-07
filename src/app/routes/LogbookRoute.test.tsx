@@ -62,6 +62,9 @@ function syntheticLogbook(): Logbook {
         flightNumber: 'ZZ 101',
         airframeId: 'a2',
         durations: durations(90, { sic: 90 }),
+        passengerCount: 50,
+        flagged: true,
+        marks: ['checkride'],
       }),
       makeEntry({
         id: 'e4',
@@ -230,6 +233,31 @@ describe('Logbook screen', () => {
     await vi.waitFor(() => expect(entryRows().map((r) => r.id)).toContain('row-e2'));
     // The clean one-hour flight has no findings and drops out.
     expect(entryRows().map((r) => r.id)).not.toContain('row-e1');
+  });
+
+  it('narrows to flagged and marked entries, and shows them in the detail', async () => {
+    const user = userEvent.setup();
+    renderApp(await storeWithBook());
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: 'Marks' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Flagged' }));
+    await vi.waitFor(() => expect(entryRows().map((r) => r.id)).toEqual(['row-e3']));
+
+    await user.click(entryRows()[0]!);
+    const detail = await screen.findByRole('complementary', { name: 'Entry detail' });
+    const marks = within(detail)
+      .getByRole('heading', { name: 'Passengers and marks' })
+      .closest('section')!;
+    expect(within(marks).getByText('50')).toBeVisible();
+    expect(within(marks).getByText('Yes')).toBeVisible();
+    expect(within(marks).getByText('Checkride')).toBeVisible();
+  });
+
+  it('reads the marks filter from the URL', async () => {
+    renderApp(await storeWithBook(), '/?mark=checkride');
+    await screen.findByRole('grid');
+    await vi.waitFor(() => expect(entryRows().map((r) => r.id)).toEqual(['row-e3']));
+    expect(screen.getByRole('button', { name: '1 mark' })).toBeVisible();
   });
 
   it('says so when no entries match, and offers to clear the filters', async () => {

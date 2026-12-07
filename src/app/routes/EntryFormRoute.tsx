@@ -18,6 +18,8 @@ import {
 import { formatName } from '@core/importers';
 import {
   APPROACH_TYPES,
+  ENTRY_MARK_NAMES,
+  ENTRY_MARKS,
   INSTRUCTION_LEVEL_NAMES,
   INSTRUCTION_LEVELS,
   totalLandings,
@@ -448,6 +450,9 @@ function EntryForm({ editId }: { editId?: string }) {
     ([meter, , outKey, inKey]) => shows(meter) || state[outKey] || state[inKey],
   );
   const showsSeat = shows('seat') || (state.seat !== '' && state.seat !== profile.seat);
+  const showsPassengerCount =
+    isFlight && (shows('passengerCount') || state.passengerCount.trim() !== '');
+  const showsMarks = profile.kind !== 'ground' && (shows('marks') || state.marks.length > 0);
   const landingsNow: LandingCounts = {
     dayTakeoffs: preview?.dayTakeoffs ?? 0,
     nightTakeoffs: preview?.nightTakeoffs ?? 0,
@@ -1489,6 +1494,22 @@ function EntryForm({ editId }: { editId?: string }) {
               </button>
             ) : null}
           </div>
+          {showsPassengerCount ? (
+            <div className="entry-field entry-short-field">
+              <label className="field">
+                Passenger count
+                <input
+                  className="input"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  aria-describedby="passengerCount-error"
+                  value={state.passengerCount}
+                  onChange={(e) => update({ passengerCount: e.target.value })}
+                />
+              </label>
+              <FieldError problems={shownProblems} field="passengerCount" />
+            </div>
+          ) : null}
         </Section>
 
         {isFlight || loggedFields.length > 0 ? (
@@ -1539,6 +1560,41 @@ function EntryForm({ editId }: { editId?: string }) {
             value={state.remarks}
             onChange={(e) => update({ remarks: e.target.value })}
           />
+        </Section>
+
+        <Section title={showsMarks ? 'Flag and events' : 'Flag'}>
+          <div className="actions" role="group" aria-label="Marks">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={state.flagged}
+                onChange={(e) => update({ flagged: e.target.checked })}
+              />
+              <span>Flagged</span>
+            </label>
+            {showsMarks
+              ? ENTRY_MARKS.map((mark) => (
+                  <label key={mark} className="check">
+                    <input
+                      type="checkbox"
+                      checked={state.marks.includes(mark)}
+                      onChange={(e) =>
+                        update({
+                          marks: e.target.checked
+                            ? [...state.marks, mark]
+                            : state.marks.filter((m) => m !== mark),
+                        })
+                      }
+                    />
+                    <span>{ENTRY_MARK_NAMES[mark]}</span>
+                  </label>
+                ))
+              : null}
+          </div>
+          <p className="muted entry-hint">
+            {isFlight ? 'A flight' : 'An entry'} flagged or marked can be found again with the
+            logbook’s Marks filter.
+          </p>
         </Section>
 
         <div className="entry-save" aria-live="polite">

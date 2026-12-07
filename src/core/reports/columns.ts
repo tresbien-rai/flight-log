@@ -55,6 +55,8 @@ const BUILT_IN: Record<BuiltInColumn, { label: string; short: string; unit: Colu
   allLandings: { label: 'All landings', short: 'All ldg', unit: 'count' },
   approaches: { label: 'Instrument approaches', short: 'Appr', unit: 'count' },
   holds: { label: 'Holds', short: 'Holds', unit: 'count' },
+  passengerCount: { label: 'Passengers carried', short: 'Pax', unit: 'count' },
+  flagged: { label: 'Flagged flights', short: 'Flag', unit: 'count' },
   simulator: { label: 'Simulated flight (session length)', short: 'Sim flight', unit: 'minutes' },
 };
 
