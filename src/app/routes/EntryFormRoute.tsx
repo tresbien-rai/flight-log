@@ -78,6 +78,7 @@ const DURATION_LABELS: Record<TypedDuration, string> = {
   crossCountry: 'Cross-country',
   simulator: 'Session length',
   dualReceived: 'Dual received',
+  groundTraining: 'Session length',
 };
 const CREW_ROLES: { value: CrewRole; label: string }[] = [
   { value: 'PIC', label: 'Captain (PIC)' },
@@ -97,6 +98,7 @@ const DEVICE_LEVELS: { value: DeviceLevel; label: string }[] = [
 const PROFILE_NAMES: Partial<Record<ProfileId, { switch: string; title: string }>> = {
   airline: { switch: 'Airline leg', title: 'New airline leg' },
   simulator: { switch: 'Simulator', title: 'New simulator session' },
+  ground: { switch: 'Ground', title: 'New ground session' },
 };
 const EVENT_LABELS: Record<EntryEventKind, string> = {
   'go-around': 'Go-around',
@@ -283,7 +285,7 @@ function EntryForm({ editId }: { editId?: string }) {
       ? 'That entry is not in My logbook.'
       : editing.deletedAt !== undefined
         ? 'That entry has been deleted.'
-        : 'Only airline legs and simulator sessions can be edited so far. GA, instruction and ground entries get their own forms next.';
+        : 'Only airline legs, simulator sessions and ground sessions can be edited so far. GA and instruction entries get their own forms next.';
     return (
       <div className="screen">
         <div className="screen-inner">
@@ -317,6 +319,10 @@ function EntryForm({ editId }: { editId?: string }) {
 
   const profile = PROFILES[state.profile];
   const isFlight = profile.kind === 'flight';
+  const isSimulator = profile.kind === 'simulator';
+  /** A session's length: simulator time, or ground training. */
+  const lengthField = isSimulator ? 'simulator' : 'groundTraining';
+  const loggedFields = typedDurationsFor(state.profile).filter((f) => f !== lengthField);
   const shows = (field: Parameters<typeof isShown>[1]) => isShown(profile, field, profileSettings);
   const problems = evaluation.problems;
   const fromAirport = state.from ? airports?.(state.from) : undefined;
@@ -336,6 +342,13 @@ function EntryForm({ editId }: { editId?: string }) {
     logbook?.devices.find((d) => d.id === id)?.name ??
     (evaluation.newDevice?.id === id ? evaluation.newDevice?.name : undefined) ??
     id?.replace(/^dev:/, '');
+  /** One line saying what was saved. */
+  const summaryOf = (e: Entry) =>
+    e.kind === 'simulator'
+      ? `${longDate(e.date)} · ${deviceName(e.deviceId) ?? 'Simulator'} · ${formatHM(e.durations.simulator)}`
+      : e.kind === 'ground'
+        ? `${longDate(e.date)} · Ground training · ${formatHM(e.durations.groundTraining)}`
+        : `${longDate(e.date)} · ${e.from}–${e.to} · ${formatHM(e.durations.total)}`;
   /** A new entry of another kind: the date stays, the rest starts afresh. */
   const switchTo = (next: ProfileId) => {
     setConfirmType(false);
@@ -437,11 +450,7 @@ function EntryForm({ editId }: { editId?: string }) {
         <div className="screen-inner">
           <div className="outcome outcome--ok" role="status">
             <p className="outcome-title">Changes saved</p>
-            <p>
-              {e.kind === 'simulator'
-                ? `${longDate(e.date)} · ${deviceName(e.deviceId) ?? 'Simulator'} · ${formatHM(e.durations.simulator)}`
-                : `${longDate(e.date)} · ${e.from}–${e.to} · ${formatHM(e.durations.total)}`}
-            </p>
+            <p>{summaryOf(e)}</p>
             {said ? <p>{said}</p> : null}
             <div className="actions">
               <button
@@ -458,17 +467,14 @@ function EntryForm({ editId }: { editId?: string }) {
     );
   }
 
-  if (phase.name === 'saved' && phase.entry.kind === 'simulator') {
+  if (phase.name === 'saved' && phase.entry.kind !== 'flight') {
     const e = phase.entry;
     return (
       <div className="screen">
         <div className="screen-inner">
           <div className="outcome outcome--ok" role="status">
             <p className="outcome-title">Saved to My logbook</p>
-            <p>
-              {longDate(e.date)} · {deviceName(e.deviceId) ?? 'Simulator'} ·{' '}
-              {formatHM(e.durations.simulator)}
-            </p>
+            <p>{summaryOf(e)}</p>
             <div className="actions">
               <button
                 type="button"
@@ -954,58 +960,60 @@ function EntryForm({ editId }: { editId?: string }) {
                   onChange={(e) => update({ date: e.target.value })}
                 />
               </label>
+              {isSimulator ? (
+                <div className="entry-field">
+                  <label className="field">
+                    Device
+                    <input
+                      className="input"
+                      list="entry-devices"
+                      autoComplete="off"
+                      aria-describedby="device-hint deviceId-error"
+                      value={state.device}
+                      onChange={(e) =>
+                        update({ device: e.target.value, deviceLevel: '', deviceType: '' })
+                      }
+                    />
+                    <datalist id="entry-devices">
+                      {deviceNames.map((d) => (
+                        <option key={d} value={d} />
+                      ))}
+                    </datalist>
+                  </label>
+                  <span id="device-hint" className="muted entry-hint">
+                    {evaluation.device
+                      ? [
+                          evaluation.device.level,
+                          evaluation.device.represents
+                            ? `represents ${evaluation.device.represents}`
+                            : undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : ' '}
+                  </span>
+                  <FieldError problems={shownProblems} field="deviceId" />
+                </div>
+              ) : null}
               <div className="entry-field">
                 <label className="field">
-                  Device
+                  {DURATION_LABELS[lengthField]}
                   <input
-                    className="input"
-                    list="entry-devices"
-                    autoComplete="off"
-                    aria-describedby="device-hint deviceId-error"
-                    value={state.device}
-                    onChange={(e) =>
-                      update({ device: e.target.value, deviceLevel: '', deviceType: '' })
-                    }
-                  />
-                  <datalist id="entry-devices">
-                    {deviceNames.map((d) => (
-                      <option key={d} value={d} />
-                    ))}
-                  </datalist>
-                </label>
-                <span id="device-hint" className="muted entry-hint">
-                  {evaluation.device
-                    ? [
-                        evaluation.device.level,
-                        evaluation.device.represents
-                          ? `represents ${evaluation.device.represents}`
-                          : undefined,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
-                    : ' '}
-                </span>
-                <FieldError problems={shownProblems} field="deviceId" />
-              </div>
-              <div className="entry-field">
-                <label className="field">
-                  {DURATION_LABELS.simulator}
-                  <input
-                    aria-describedby="simulator-error"
+                    aria-describedby={`${lengthField}-error`}
                     className="input"
                     inputMode="decimal"
                     autoComplete="off"
                     placeholder="1.5 or 1:30"
-                    value={state.durations.simulator ?? ''}
+                    value={state.durations[lengthField] ?? ''}
                     onChange={(e) =>
-                      update({ durations: { ...state.durations, simulator: e.target.value } })
+                      update({ durations: { ...state.durations, [lengthField]: e.target.value } })
                     }
                   />
                 </label>
-                <FieldError problems={shownProblems} field="simulator" />
+                <FieldError problems={shownProblems} field={lengthField} />
               </div>
             </div>
-            {state.device.trim() && !evaluation.device ? (
+            {isSimulator && state.device.trim() && !evaluation.device ? (
               <>
                 <p className="muted entry-hint">
                   {state.device.trim()} is new; it is added to your simulators when you save.
@@ -1053,142 +1061,144 @@ function EntryForm({ editId }: { editId?: string }) {
           </Section>
         )}
 
-        <Section title={isFlight ? 'Approaches and go-arounds' : 'Approaches and holds'}>
-          {state.approaches.map((a, i) => (
-            <div key={i} className="entry-row">
-              <select
-                className="input"
-                aria-label={`Approach ${i + 1} type`}
-                value={a.type}
-                onChange={(e) =>
-                  update({
-                    approaches: state.approaches.map((x, j) =>
-                      j === i ? { ...x, type: e.target.value as ApproachType } : x,
-                    ),
-                  })
-                }
-              >
-                {APPROACH_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {approachLabel(t)}
-                  </option>
-                ))}
-              </select>
-              <input
-                className="input entry-short"
-                aria-label={`Approach ${i + 1} runway`}
-                placeholder="Rwy"
-                autoCapitalize="characters"
-                value={a.runway}
-                onChange={(e) =>
-                  update({
-                    approaches: state.approaches.map((x, j) =>
-                      j === i ? { ...x, runway: e.target.value } : x,
-                    ),
-                  })
-                }
-              />
-              <input
-                className="input entry-short"
-                aria-label={`Approach ${i + 1} airport`}
-                placeholder={
-                  isFlight ? (toAirport?.ident ?? state.to.toUpperCase()) || 'Airport' : 'Airport'
-                }
-                autoCapitalize="characters"
-                value={a.airport}
-                onChange={(e) =>
-                  update({
-                    approaches: state.approaches.map((x, j) =>
-                      j === i ? { ...x, airport: e.target.value } : x,
-                    ),
-                  })
-                }
-              />
-              <button
-                type="button"
-                className="btn btn-link"
-                aria-label={`Remove approach ${i + 1}`}
-                onClick={() => update({ approaches: state.approaches.filter((_, j) => j !== i) })}
-              >
-                Remove
-              </button>
-              <FieldError problems={shownProblems} field={`approach-${i}`} />
-            </div>
-          ))}
-          <div className="actions">
-            {QUICK_APPROACHES.map((t) => (
-              <button
-                key={t}
-                type="button"
-                className="btn"
-                onClick={() =>
-                  update({
-                    approaches: [...state.approaches, { type: t, runway: '', airport: '' }],
-                  })
-                }
-              >
-                + {approachLabel(t)}
-              </button>
+        {profile.kind !== 'ground' ? (
+          <Section title={isFlight ? 'Approaches and go-arounds' : 'Approaches and holds'}>
+            {state.approaches.map((a, i) => (
+              <div key={i} className="entry-row">
+                <select
+                  className="input"
+                  aria-label={`Approach ${i + 1} type`}
+                  value={a.type}
+                  onChange={(e) =>
+                    update({
+                      approaches: state.approaches.map((x, j) =>
+                        j === i ? { ...x, type: e.target.value as ApproachType } : x,
+                      ),
+                    })
+                  }
+                >
+                  {APPROACH_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {approachLabel(t)}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="input entry-short"
+                  aria-label={`Approach ${i + 1} runway`}
+                  placeholder="Rwy"
+                  autoCapitalize="characters"
+                  value={a.runway}
+                  onChange={(e) =>
+                    update({
+                      approaches: state.approaches.map((x, j) =>
+                        j === i ? { ...x, runway: e.target.value } : x,
+                      ),
+                    })
+                  }
+                />
+                <input
+                  className="input entry-short"
+                  aria-label={`Approach ${i + 1} airport`}
+                  placeholder={
+                    isFlight ? (toAirport?.ident ?? state.to.toUpperCase()) || 'Airport' : 'Airport'
+                  }
+                  autoCapitalize="characters"
+                  value={a.airport}
+                  onChange={(e) =>
+                    update({
+                      approaches: state.approaches.map((x, j) =>
+                        j === i ? { ...x, airport: e.target.value } : x,
+                      ),
+                    })
+                  }
+                />
+                <button
+                  type="button"
+                  className="btn btn-link"
+                  aria-label={`Remove approach ${i + 1}`}
+                  onClick={() => update({ approaches: state.approaches.filter((_, j) => j !== i) })}
+                >
+                  Remove
+                </button>
+                <FieldError problems={shownProblems} field={`approach-${i}`} />
+              </div>
             ))}
-          </div>
-          {shows('goArounds') ? (
-            <>
-              {state.events.map((ev, i) => (
-                <div key={`ev-${i}`} className="entry-row">
-                  <span className="entry-event">{EVENT_LABELS[ev.kind]}</span>
+            <div className="actions">
+              {QUICK_APPROACHES.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className="btn"
+                  onClick={() =>
+                    update({
+                      approaches: [...state.approaches, { type: t, runway: '', airport: '' }],
+                    })
+                  }
+                >
+                  + {approachLabel(t)}
+                </button>
+              ))}
+            </div>
+            {shows('goArounds') ? (
+              <>
+                {state.events.map((ev, i) => (
+                  <div key={`ev-${i}`} className="entry-row">
+                    <span className="entry-event">{EVENT_LABELS[ev.kind]}</span>
+                    <input
+                      className="input"
+                      aria-label={`${EVENT_LABELS[ev.kind]} ${i + 1} reason`}
+                      placeholder="Reason, e.g. unstable below 1000 ft"
+                      value={ev.reason ?? ''}
+                      onChange={(e) =>
+                        update({
+                          events: state.events.map((x, j) =>
+                            j === i ? { ...x, reason: e.target.value } : x,
+                          ),
+                        })
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      aria-label={`Remove ${EVENT_LABELS[ev.kind].toLowerCase()} ${i + 1}`}
+                      onClick={() => update({ events: state.events.filter((_, j) => j !== i) })}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+                <div className="actions">
+                  {(['go-around', 'missed-approach'] as const).map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      className="btn"
+                      onClick={() => update({ events: [...state.events, { kind }] })}
+                    >
+                      + {EVENT_LABELS[kind]}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+            {shows('holds') ? (
+              <div className="entry-field entry-short-field">
+                <label className="field">
+                  Holds
                   <input
                     className="input"
-                    aria-label={`${EVENT_LABELS[ev.kind]} ${i + 1} reason`}
-                    placeholder="Reason, e.g. unstable below 1000 ft"
-                    value={ev.reason ?? ''}
-                    onChange={(e) =>
-                      update({
-                        events: state.events.map((x, j) =>
-                          j === i ? { ...x, reason: e.target.value } : x,
-                        ),
-                      })
-                    }
+                    inputMode="numeric"
+                    aria-describedby="holds-error"
+                    value={state.holds}
+                    onChange={(e) => update({ holds: e.target.value })}
                   />
-                  <button
-                    type="button"
-                    className="btn btn-link"
-                    aria-label={`Remove ${EVENT_LABELS[ev.kind].toLowerCase()} ${i + 1}`}
-                    onClick={() => update({ events: state.events.filter((_, j) => j !== i) })}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-              <div className="actions">
-                {(['go-around', 'missed-approach'] as const).map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    className="btn"
-                    onClick={() => update({ events: [...state.events, { kind }] })}
-                  >
-                    + {EVENT_LABELS[kind]}
-                  </button>
-                ))}
+                </label>
+                <FieldError problems={shownProblems} field="holds" />
               </div>
-            </>
-          ) : null}
-          {shows('holds') ? (
-            <div className="entry-field entry-short-field">
-              <label className="field">
-                Holds
-                <input
-                  className="input"
-                  inputMode="numeric"
-                  aria-describedby="holds-error"
-                  value={state.holds}
-                  onChange={(e) => update({ holds: e.target.value })}
-                />
-              </label>
-              <FieldError problems={shownProblems} field="holds" />
-            </div>
-          ) : null}
-        </Section>
+            ) : null}
+          </Section>
+        ) : null}
 
         <Section title={isFlight ? 'Crew' : 'People'}>
           <datalist id="entry-people">
@@ -1281,24 +1291,23 @@ function EntryForm({ editId }: { editId?: string }) {
           </div>
         </Section>
 
-        <Section title="Time logged">
-          {isFlight ? (
-            <p className="muted entry-hint">
-              Worked out from the times, seat and airports. Type over any of them to change it.
-            </p>
-          ) : null}
-          <div className="entry-counts">
+        {isFlight || loggedFields.length > 0 ? (
+          <Section title="Time logged">
             {isFlight ? (
-              <div className="field">
-                Total
-                <span className="entry-value">
-                  {preview ? formatHM(preview.durations.total) : '–'}
-                </span>
-              </div>
+              <p className="muted entry-hint">
+                Worked out from the times, seat and airports. Type over any of them to change it.
+              </p>
             ) : null}
-            {typedDurationsFor(state.profile)
-              .filter((field) => field !== 'simulator')
-              .map((field) => (
+            <div className="entry-counts">
+              {isFlight ? (
+                <div className="field">
+                  Total
+                  <span className="entry-value">
+                    {preview ? formatHM(preview.durations.total) : '–'}
+                  </span>
+                </div>
+              ) : null}
+              {loggedFields.map((field) => (
                 <div key={field} className="entry-field">
                   <label className="field">
                     {DURATION_LABELS[field]}
@@ -1317,8 +1326,9 @@ function EntryForm({ editId }: { editId?: string }) {
                   <FieldError problems={shownProblems} field={field} />
                 </div>
               ))}
-          </div>
-        </Section>
+            </div>
+          </Section>
+        ) : null}
 
         <Section title="Remarks">
           <textarea
@@ -1421,7 +1431,7 @@ function EntryForm({ editId }: { editId?: string }) {
                 : preview
                   ? isFlight
                     ? `${formatHM(preview.durations.total)} block`
-                    : `${formatHM(preview.durations.simulator)} session`
+                    : `${formatHM(preview.durations[lengthField])} session`
                   : ''}
             </span>
           </div>

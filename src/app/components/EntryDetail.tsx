@@ -141,7 +141,7 @@ export function EntryDetail({
   const backRef = useRef<HTMLButtonElement>(null);
   const deleted = entry.deletedAt !== undefined;
   const canEdit = changes?.onEdit !== undefined && !deleted;
-  const canLogNext = onLogNext !== undefined && entry.kind !== 'ground' && !deleted;
+  const canLogNext = onLogNext !== undefined && !deleted;
   const [deleting, setDeleting] = useState<{ id: string; phase: 'asking' | 'working' }>();
   const [failure, setFailure] = useState<{ id: string; message: string }>();
   const asking = deleting?.id === entry.id ? deleting.phase : undefined;
@@ -227,7 +227,7 @@ export function EntryDetail({
                 Edit
               </button>
             ) : null}
-            {canLogNext && entry.kind === 'simulator' ? (
+            {canLogNext && entry.kind !== 'flight' ? (
               <button type="button" className="btn" onClick={() => onLogNext?.('next')}>
                 Next session
               </button>

@@ -71,18 +71,29 @@ export const SIMULATOR_DURATIONS = [
   'dualReceived',
 ] as const satisfies readonly DurationField[];
 
-export type TypedDuration = (typeof TYPED_DURATIONS)[number] | (typeof SIMULATOR_DURATIONS)[number];
+/** The one duration of a ground session. */
+export const GROUND_DURATIONS = ['groundTraining'] as const satisfies readonly DurationField[];
+
+export type TypedDuration =
+  | (typeof TYPED_DURATIONS)[number]
+  | (typeof SIMULATOR_DURATIONS)[number]
+  | (typeof GROUND_DURATIONS)[number];
 
 /** The durations a profile's form shows for typing. */
 export function typedDurationsFor(profile: ProfileId): readonly TypedDuration[] {
-  return PROFILES[profile].kind === 'simulator' ? SIMULATOR_DURATIONS : TYPED_DURATIONS;
+  const kind = PROFILES[profile].kind;
+  return kind === 'simulator'
+    ? SIMULATOR_DURATIONS
+    : kind === 'ground'
+      ? GROUND_DURATIONS
+      : TYPED_DURATIONS;
 }
 
 /**
  * The profiles that have a form so far (DESIGN §5, step 9f): the others' entries cannot be
  * made or edited here yet.
  */
-export const FORM_PROFILES: readonly ProfileId[] = ['airline', 'simulator'];
+export const FORM_PROFILES: readonly ProfileId[] = ['airline', 'simulator', 'ground'];
 
 /** Whether an entry of My logbook can be opened in a form. */
 export function hasForm(entry: Pick<Entry, 'kind' | 'rule' | 'durations'>): boolean {
@@ -378,9 +389,11 @@ export function evaluateForm(
   }
 
   // Approaches, go-arounds, holds. A flight's approach is at the arrival airport unless
-  // another is typed; a simulator's only where one is typed.
+  // another is typed; a simulator's only where one is typed. A ground session has none.
+  const fills = new Set<keyof Entry>(formKeys(kind));
   const approaches: Approach[] = [];
-  state.approaches.forEach((row, i) => {
+  const rows = fills.has('approaches') ? state.approaches : [];
+  rows.forEach((row, i) => {
     const runway = runwayOf(row.runway);
     if (runway === null) {
       problems.push({ field: `approach-${i}`, message: 'A runway is 1 to 36 with L, C or R.' });
@@ -391,14 +404,14 @@ export function evaluateForm(
     if (airport) approach.airport = airport;
     approaches.push(approach);
   });
-  fields.approaches = approaches;
+  if (fills.has('approaches')) fields.approaches = approaches;
   if (isFlight && state.events.length > 0) {
     fields.events = state.events.map((e) => {
       const reason = e.reason?.trim();
       return reason ? { kind: e.kind, reason } : { kind: e.kind };
     });
   }
-  if (state.holds.trim() !== '') {
+  if (fills.has('holds') && state.holds.trim() !== '') {
     const holds = Number(state.holds);
     if (!Number.isInteger(holds) || holds < 0) {
       problems.push({ field: 'holds', message: 'Holds is a whole number.' });
@@ -434,9 +447,8 @@ export function evaluateForm(
       fields.durations = rest;
       delete fields.totalSource;
     }
-    const shown = new Set<keyof Entry>(formKeys(kind));
     for (const part of KEPT) {
-      if (!part.keys.every((key) => shown.has(key))) continue;
+      if (!part.keys.every((key) => fills.has(key))) continue;
       if (!part.inputs.every((key) => same(state[key], loaded[key]))) continue;
       const target = fields as Record<string, unknown>;
       for (const key of part.keys) {
@@ -625,9 +637,18 @@ const SIMULATOR_KEYS = [
   'crew',
 ] as const satisfies readonly (keyof Entry)[];
 
+/** Parts of an entry the ground form fills in: anything else an import gave is kept. */
+const GROUND_KEYS = [
+  'kind',
+  'date',
+  'durations',
+  'remarks',
+  'crew',
+] as const satisfies readonly (keyof Entry)[];
+
 /** Parts of an entry the form for this kind of entry fills in; the rest is in `base`. */
 function formKeys(kind: EntryKind): readonly (keyof Entry)[] {
-  return kind === 'simulator' ? SIMULATOR_KEYS : FLIGHT_KEYS;
+  return kind === 'simulator' ? SIMULATOR_KEYS : kind === 'ground' ? GROUND_KEYS : FLIGHT_KEYS;
 }
 
 /**
@@ -682,18 +703,21 @@ export function formFromEntry(
     seat: isFlight ? (entry.seat ?? '') : '',
     pilotFlying: isFlight && entry.pilotFlying === true,
     landings: null,
-    approaches: entry.approaches.map((a) => ({
-      type: a.type,
-      runway: a.runway ?? '',
-      airport: a.airport ?? '',
-    })),
+    approaches:
+      entry.kind === 'ground'
+        ? []
+        : entry.approaches.map((a) => ({
+            type: a.type,
+            runway: a.runway ?? '',
+            airport: a.airport ?? '',
+          })),
     events: isFlight ? (entry.events ?? []).map((e) => ({ ...e })) : [],
     crew: entry.crew.map((c) => {
       const person = people.get(c.personId);
       return { name: person?.name ?? c.personId.replace(/^p:/, ''), role: c.role };
     }),
     durations: {},
-    holds: entry.holds > 0 ? String(entry.holds) : '',
+    holds: entry.holds > 0 && entry.kind !== 'ground' ? String(entry.holds) : '',
     route: isFlight ? (entry.route ?? '') : '',
     remarks: entry.remarks ?? '',
   };

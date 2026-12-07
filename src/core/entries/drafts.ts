@@ -217,6 +217,9 @@ export function finishDraft(draft: EntryDraft, ctx: DraftContext): FinishedDraft
   if (kind === 'simulator' && durations.simulator <= 0) {
     problems.push({ field: 'simulator', message: 'The session length is missing.' });
   }
+  if (kind === 'ground' && durations.groundTraining <= 0) {
+    problems.push({ field: 'groundTraining', message: 'The session length is missing.' });
+  }
 
   // A new draft gets the profile's seat in `newDraft`; an edited entry keeps what it had.
   const seat = f.seat;

@@ -5,7 +5,7 @@
  */
 import type { DurationField, EntryKind, OperatingRule, Seat, TotalSource } from '../model';
 
-export const PROFILE_IDS = ['airline', 'ga', 'instruction', 'simulator'] as const;
+export const PROFILE_IDS = ['airline', 'ga', 'instruction', 'simulator', 'ground'] as const;
 export type ProfileId = (typeof PROFILE_IDS)[number];
 
 /** Parts of the entry form a profile can show or hide. */
@@ -162,6 +162,16 @@ export const PROFILES: Record<ProfileId, Profile> = {
     deriveNight: false,
     pilotFlyingSetsLandings: false,
   },
+  ground: {
+    id: 'ground',
+    label: 'Ground training',
+    kind: 'ground',
+    totalFrom: 'typed',
+    fields: fields({ crewInstruction: 'shown' }),
+    followTotal: [],
+    deriveNight: false,
+    pilotFlyingSetsLandings: false,
+  },
 };
 
 /** The pilot's switches for optional parts of each profile's form. */
@@ -213,6 +223,7 @@ export function profileFor(entry: {
   durations: { dualGiven: number };
 }): ProfileId {
   if (entry.kind === 'simulator') return 'simulator';
+  if (entry.kind === 'ground') return 'ground';
   if (entry.durations.dualGiven > 0) return 'instruction';
   return entry.rule === '121' || entry.rule === '135' ? 'airline' : 'ga';
 }

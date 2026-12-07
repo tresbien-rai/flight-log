@@ -1,6 +1,6 @@
 # Flight Log — Design Document
 
-Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9e and 9f1 (the simulator form) are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
+Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9e, 9f1 (the simulator form) and 9f2 (the ground form) are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
 
 ## 1. What this is
 
@@ -424,7 +424,7 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 **As built (milestone 9, step 9a): the contracts in core, no screens yet.**
 
 - `src/core/airlines`: `Airline` and `EmploymentPeriod`, a starter list of US mainline and regional airlines with each regional's partners (`STARTER_AIRLINES`, correctable), `airlineDirectory` (the pilot's airlines over the starter list), `employmentOn(date)`. Flight numbers: `readFlightNumber` (what is typed: `5123` plus a chosen partner, `DL5123`, `SKW5123`), `convertFlightNumber` (an imported marketing number by the employer on its date), `displayFlightNumber` (inline `SKW(DL)5123` or the parts for the stacked style, spaced or joined), `flightNumberSearchForms`. `Entry` gains `marketingCarrier`.
-- `src/core/profiles`: the four profiles as data: which parts of the form each shows (always, never, or switchable with a default), which durations follow the total, whether night and the PF landing are worked out. `isShown` applies the pilot's switches.
+- `src/core/profiles`: the four profiles (five since step 9f2, with ground training) as data: which parts of the form each shows (always, never, or switchable with a default), which durations follow the total, whether night and the PF landing are worked out. `isShown` applies the pilot's switches.
 - `src/core/entries`: drafts (`newDraft` with the employer's rule, seat and operator; `nextLeg`; `returnTrip`; `draftFromEntry` for edits) and `finishDraft`, which works out whatever the draft leaves out (total from block or hobbs, local date at departure, PIC or SIC by seat, cross-country and over-50-NM, night time along the great-circle route, PF takeoff and landing by day or night) and never overwrites a typed value; it refuses a draft with missing essentials or times out of order. Corrections to imported entries (`editBetween`, `applyEntryEdits`): only the changed fields, `null` for a cleared one, deletion as `deletedAt`.
 - `Entry` gains `events` (go-around or missed approach, with a reason); `goArounds` is their count. Crew gains a `cabin` role for flight attendants.
 - `src/core/time`: local clock times (`instantAtLocal`, `instantAfterLocal`, `localMinutesOf`, `utcMinutesOf`, `dayOffset` for +1 markers), correct across daylight-saving changes.
@@ -458,7 +458,7 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 **As built (milestone 9, step 9e): edit and delete.**
 
 - **Where:** entry detail in My logbook has **Edit** (`#/log/<id>/edit`) and, at the foot, **Delete…** with a confirmation in place. A deleted entry stays open in the detail, marked "Deleted", with **Bring it back** (`restoreEntry`); once closed it is gone from lists, totals and reports, like any tombstone. Other books (the two imports) cannot be changed here; they are fixed in the apps.
-- **Which entries:** editing uses the entry's profile (`profileFor`). The airline and simulator forms exist (step 9f1), so for now airline legs (Part 121 and 135 flights) and simulator sessions can be edited (`hasForm`); the detail says so for the rest, and offers no Next leg for them either. Any entry can be deleted. The other forms come with the rest of step 9f.
+- **Which entries:** editing uses the entry's profile (`profileFor`). The airline, simulator and ground forms exist (steps 9f1, 9f2), so for now airline legs (Part 121 and 135 flights), simulator sessions and ground sessions can be edited (`hasForm`); the detail says so for the rest, and offers no Next leg for them either. Any entry can be deleted. The other forms come with the rest of step 9f.
 - **Opened and saved untouched, an entry does not change** (`formFromEntry` in `src/app/lib/entryForm.ts`). Each part of the form left as it was keeps the entry's stored values rather than reading the form again: flight number (an unconverted imported `DL5123` stays as it is until the field is changed), aircraft, airports, times, seat, PF, approaches (with their notes), go-arounds, holds, route, remarks, crew. Durations and landings are typed into the form only where the stored value differs from what the form would work out, so a change of times or airports still updates the rest; a time that was the whole old total follows a new total. Durations the airline form does not show (dual, solo, 50 NM cross-country) are carried as stored. Save reads **No changes** until something changes. This is tested on every flight of the fixture exports (`entryForm.roundtrip.test.ts`).
 - **The total:** a total worked out from block times is worked out again. An imported total is typed (and may be rounded to a tenth), so it stands while the times do; changed times give a new total from them, and the form says "The total changes from … to …". Where a typed total disagrees with the block times, the form says so and offers **Use the block time** (the 21.8 h-for-a-2.3 h-leg case). `finishDraft` accepts a typed total when the entry says its total was typed.
 - **Checking:** as for a new entry (§6): errors keep Save off, warnings are listed. `validateEntry` replaces the entry with its edit, so it is not compared with itself.
@@ -466,7 +466,7 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 
 **Decided with the pilot for step 9f (2026-12-06).**
 
-- **Five profiles.** Ground training gets its own profile and form (`kind: 'ground'`): date, length (`groundTraining`), instructor, and remarks. It is simple enough to be the smallest form. `profileFor` gives a ground session this profile; today it falls through to GA.
+- **Five profiles.** Ground training gets its own profile and form (`kind: 'ground'`): date, length (`groundTraining`), instructor, and remarks. It is simple enough to be the smallest form. `profileFor` gives a ground session this profile.
 - **Choosing the profile.** A switch at the top of the entry form, starting from the employer on the entry's date (airline when the job is an airline's, GA otherwise). **Next leg** and **Return trip** keep the previous entry's profile. Editing opens on the entry's profile (`profileFor`); the switch then moves only between the three flight profiles (airline, GA, instruction), which share `kind: 'flight'`, since turning a flight into a simulator or ground session is a different entry. Later, **New entry** itself offers the choice of profile, and the switch stays for changing one's mind.
 - **No lesson type.** The instruction profile drops it; what was taught goes in the remarks.
 - **A new training device is added from the form**, the same way as a new tail: a device the book does not know is added to the Aircraft screen's simulators (with its level and the type it represents) through the aircraft edits, so it survives a rebuild.
@@ -480,6 +480,13 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **Checking:** the session length is required; the rules check simulated instrument and dual received against it (`component-exceeds-total`), with any new device in place.
 - **Editing an imported session** keeps what the form does not show as it was: airports, landings logged in a full flight simulator, approach notes (`SIMULATOR_KEYS`). The fixture sessions are in the round-trip test.
 - **After saving:** **Another session** starts the next one on the same device with the same people; the detail of a session offers **Next session** (no return trip).
+
+**As built (milestone 9, step 9f2): the ground form.**
+
+- **A fifth profile**, `ground` (`kind: 'ground'`): only the instructor is shown, and nothing is switchable, so Settings → Entry form lists no switches for it. `profileFor` gives a ground session this profile.
+- **Session:** date and session length (`groundTraining`, required); people (an instructor); remarks. No approaches, holds or other times; like a simulator session it has no flight time and gets no rule from the job (`other`).
+- **The switch** under a new entry's title reads **Airline leg**, **Simulator** or **Ground**. **Another session** after saving, and **Next session** in a session's detail, start the next one with the same people.
+- **Editing an imported session** keeps anything else the import gave as it was (`GROUND_KEYS`); the fixture sessions are in the round-trip test.
 
 **Fields (decided with the pilot, 2026-12-06).** The pilot's custom columns were stand-ins for fields the old apps lacked or had natively:
 
@@ -729,7 +736,7 @@ interface DraftEntry {
 
 ## 11. Build order
 
-Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9e and 9f1 built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
+Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9e, 9f1 and 9f2 built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
 
 | #     | Milestone                                                                                                    | What exists at the end                                                                            |
 | ----- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
