@@ -71,6 +71,12 @@ function amount(entry: Entry, column: ColumnId, aircraft: Aircraft): number {
       return entry.approaches.length;
     case 'holds':
       return entry.holds;
+    case 'dualGivenPrivate':
+      return entry.instructionLevels?.includes('private') ? d.dualGiven : 0;
+    case 'dualGivenInstrument':
+      return entry.instructionLevels?.includes('instrument') ? d.dualGiven : 0;
+    case 'dualGivenCommercial':
+      return entry.instructionLevels?.includes('commercial') ? d.dualGiven : 0;
     case 'total':
     case 'pic':
     case 'sic':

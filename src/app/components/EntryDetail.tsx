@@ -3,7 +3,13 @@ import { FlightNumberText } from './FlightNumberText';
 import type { DisplayPrefs } from '../lib/prefs';
 import { personName } from '../lib/names';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DURATION_FIELDS, type Approach, type DurationField, type Entry } from '@core/model';
+import {
+  DURATION_FIELDS,
+  INSTRUCTION_LEVEL_NAMES,
+  type Approach,
+  type DurationField,
+  type Entry,
+} from '@core/model';
 import type { LogbookIndex } from '@core/query';
 import type { Finding } from '@core/validation';
 import { formatDecimal } from '@core/time/duration';
@@ -373,6 +379,14 @@ export function EntryDetail({
                     <dd className="num">{hoursAndClock(d[f])}</dd>
                   </div>
                 ))}
+                {entry.instructionLevels?.length ? (
+                  <div className="detail-row">
+                    <dt>Instruction towards</dt>
+                    <dd>
+                      {entry.instructionLevels.map((l) => INSTRUCTION_LEVEL_NAMES[l]).join(', ')}
+                    </dd>
+                  </div>
+                ) : null}
               </dl>
             )}
           </Section>

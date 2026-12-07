@@ -1,6 +1,6 @@
 # Flight Log — Design Document
 
-Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9e, 9f1 (the simulator form), 9f2 (the ground form) and 9f3 (the GA form) are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
+Status: **draft 2**, incorporating the pilot’s answers to the first round of open questions. Milestones 0–8 are built and milestone 9 (manual entry) is under way: steps 9a–9e and 9f (the simulator, ground, GA and instruction forms) are built (§5). Sections marked "as built" describe what exists, the rest is the plan.
 
 ## 1. What this is
 
@@ -295,7 +295,7 @@ Points worth calling out:
 - **Where clock times exist, `total` is derived from them** (in − out) and cannot silently disagree. This would have caught the one 21.8 h entry for a 2.3 h leg in ForeFlight.
 - **A simulator session is `kind: 'simulator'`**, with its length in `simulator`, `total` zero, no airports required, and a training device instead of an airframe. Simulated-instrument time and approaches are allowed on it.
 - **Approaches are structured:** type from a fixed list (ILS, LOC, RNAV (GPS), RNAV (RNP), VOR, NDB, visual, …), runway normalised to two digits + L/C/R, airport, and flags (circle-to-land, missed). The chart title can be kept as a note.
-- **Custom fields.** The pilot's own columns in the two exports turn out to be things a logbook should know about, so they become built-in fields rather than custom ones (decided 2026-12-06, §5 "Fields"): passenger count and the flag are native fields in both apps; `DG-PPL` / `DG-IRA` / `DG-CPL` (dual given split by the level taught) become ticks for the level of instruction on an instruction flight; cross-country over 50 NM is already a built-in, because it can be checked against the distance between the airports. Until those are built, the importers keep them in `custom` (`src/core/importers/presets.ts`). The matching LogTen columns arrive unlabelled (`customTime1/2/3` and `customTime10`); the pilot has confirmed they are the same four fields, and matching column totals identifies fields 1, 2 and 3 as CPL, IRA and PPL. Fully custom fields (a name, a type of duration, count, toggle or text, and which profiles show it) remain for the pilot's own use, later.
+- **Custom fields.** The pilot's own columns in the two exports turn out to be things a logbook should know about, so they become built-in fields rather than custom ones (decided 2026-12-06, §5 "Fields"): passenger count and the flag are native fields in both apps; `DG-PPL` / `DG-IRA` / `DG-CPL` (dual given split by the level taught) become ticks for the level of instruction on an instruction flight; cross-country over 50 NM is already a built-in, because it can be checked against the distance between the airports. The importers read them into `custom` (`src/core/importers/presets.ts`); since step 9f4 the dual-given values become level ticks as the logbook is built (`levelsFromCustom`), and passenger count and the flag stay in `custom` until step 9h. The matching LogTen columns arrive unlabelled (`customTime1/2/3` and `customTime10`); the pilot has confirmed they are the same four fields, and matching column totals identifies fields 1, 2 and 3 as CPL, IRA and PPL. Fully custom fields (a name, a type of duration, count, toggle or text, and which profiles show it) remain for the pilot's own use, later.
 
 ### 4.2 Dates and times
 
@@ -458,7 +458,7 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 **As built (milestone 9, step 9e): edit and delete.**
 
 - **Where:** entry detail in My logbook has **Edit** (`#/log/<id>/edit`) and, at the foot, **Delete…** with a confirmation in place. A deleted entry stays open in the detail, marked "Deleted", with **Bring it back** (`restoreEntry`); once closed it is gone from lists, totals and reports, like any tombstone. Other books (the two imports) cannot be changed here; they are fixed in the apps.
-- **Which entries:** editing uses the entry's profile (`profileFor`). The airline, GA, simulator and ground forms exist (steps 9f1–9f3), so every entry can be edited (`hasForm`) except a flight with dual given, whose instruction form comes in step 9f4; the detail says so for those, and offers no Next leg for them either. Any entry can be deleted.
+- **Which entries:** editing uses the entry's profile (`profileFor`). Since step 9f4 every profile has a form, so every entry of My logbook can be edited (`hasForm`) and deleted.
 - **Opened and saved untouched, an entry does not change** (`formFromEntry` in `src/app/lib/entryForm.ts`). Each part of the form left as it was keeps the entry's stored values rather than reading the form again: flight number (an unconverted imported `DL5123` stays as it is until the field is changed), aircraft, airports, times, seat, PF, approaches (with their notes), go-arounds, holds, route, remarks, crew. Durations and landings are typed into the form only where the stored value differs from what the form would work out, so a change of times or airports still updates the rest; a time that was the whole old total follows a new total. Durations the airline form does not show (dual, solo, 50 NM cross-country) are carried as stored. Save reads **No changes** until something changes. This is tested on every flight of the fixture exports (`entryForm.roundtrip.test.ts`).
 - **The total:** a total worked out from block times is worked out again. An imported total is typed (and may be rounded to a tenth), so it stands while the times do; changed times give a new total from them, and the form says "The total changes from … to …". Where a typed total disagrees with the block times, the form says so and offers **Use the block time** (the 21.8 h-for-a-2.3 h-leg case). `finishDraft` accepts a typed total when the entry says its total was typed.
 - **Checking:** as for a new entry (§6): errors keep Save off, warnings are listed. `validateEntry` replaces the entry with its edit, so it is not compared with itself.
@@ -492,7 +492,7 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 
 - **Passenger count** is a built-in field (both apps have it natively; the exports carry it as `flight_paxCount` and `Passenger Count`). It is on the airline form by default, and switchable on GA.
 - **Flag** is a built-in toggle for flights of note, with a logbook filter so they can be found quickly (ForeFlight's native `Flag`).
-- **Level of instruction.** On an instruction flight, ticks for **Private**, **Instrument** and **Commercial** say what the dual given was towards; single- or multi-engine, land or sea comes from the aircraft's type. These replace the custom `DG-PPL` / `DG-IRA` / `DG-CPL` durations: on import a level is ticked where its column has time, and a value that is not the whole dual given is reported rather than guessed. Built with the instruction form.
+- **Level of instruction.** On an instruction flight, ticks for **Private**, **Instrument** and **Commercial** say what the dual given was towards; single- or multi-engine, land or sea comes from the aircraft's type. These replace the custom `DG-PPL` / `DG-IRA` / `DG-CPL` durations: on import a level is ticked where its column has time, and a value that is not the whole dual given is reported rather than guessed. Built with the instruction form (step 9f4).
 - **Event marks** (long term): flight review, instrument proficiency check, checkride, and similar, as toggles on an entry, first for filtering and searching (LogTen has these; ForeFlight a few), and later to work out currency from them.
 - **Fully custom fields** (later): the pilot defines a name and a type (duration, count, toggle, text) and which profiles show it, for personal tracking.
 
@@ -506,6 +506,17 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **People:** other pilots (switchable), and passengers when switched on, as **+ Passenger**.
 - **Editing switches between flight profiles.** Opening a flight shows **Airline leg** / **GA**; switching sets the entry's rule (Part 91 for GA; the job's 121 or 135, else 121, for airline) and starts the form again from the entry. Switching back gives the entry as it was. A total typed on the GA form that differs from what the hobbs or block times give is typed into the form, so it is kept (`formFromEntry`).
 - **Checking:** the rules as for any entry; the fixture flights go through the GA form with their own rules in the round-trip test, as well as through the airline form as Part 121.
+
+**As built (milestone 9, step 9f4): the instruction form.**
+
+- **A flight with dual given** takes this profile (`profileFor`). The form is the GA form's, with **Instruction** on the switch, a **+ Student** button in place of + Instructor, and an **Instruction given** section of ticks: **Private**, **Instrument**, **Commercial** (`Entry.instructionLevels`, kept in that order, absent when none is ticked). A new instruction flight starts in the aircraft last flown GA or instructing.
+- **Time logged:** the total is typed (or comes from the hobbs or block times), and PIC and dual given follow it; night, cross-country and instrument time can be typed. Dual given of zero is an error on this form: such a flight belongs on GA.
+- **Next leg** keeps the student and the ticked levels.
+- **Editing** switches between Airline leg, GA and Instruction. Taking a flight to Instruction makes all of it dual given; taking it away clears the dual given and the levels. Switching back gives the entry as it was.
+- **Import:** the dual-given custom columns become ticks as the logbook is built (`levelsFromCustom` in `src/core/importers/levels.ts`): a level is ticked where its column has time. A value that is not the whole dual given, or time on a flight with no dual given, is a conversion note (`instruction-level`). A book built before this step still carries the values in `custom` until **Rebuild my logbook**.
+- **Reports:** three built-in columns, **DG-PPL**, **DG-IRA** and **DG-CPL** (`dualGivenPrivate`, `dualGivenInstrument`, `dualGivenCommercial`), each the whole dual given of the flights ticked with that level. A saved layout's old custom columns (`custom:dualGivenPPL` …) are read as these (`completeLayout`), and the three are no longer custom fields.
+- **Entry detail** lists the levels under Time.
+- The fixture instruction flights go through the instruction form in the round-trip test.
 
 Passenger count, the flag and event marks are a slice of their own after the four forms (`docs/HANDOFF.md`, step 9h); the importers then move the values out of `custom`.
 
@@ -684,7 +695,7 @@ Certificates, medical, flight review and IPC dates are typed into a small profil
 - **Operating rule as a dimension.** A Part 121 / Part 91 split is available as a section of its own and as a filter on the whole report.
 - **Extra columns available** (off by default): turbine PIC, multi-engine PIC, PIC cross-country, night PIC, approaches, holds.
 - **Period.** All time, a date range, or a set of standard look-backs (30 / 90 days, 6 / 12 / 24 months) side by side.
-- **Custom fields sit where they belong.** Duration fields (DG-PPL, DG-IRA, DG-CPL, XC over 50 NM) can be columns in the main experience table instead of a separate table. Toggles and counts (flag, passenger count) are off by default, since a sum of passenger counts is rarely wanted.
+- **Custom fields sit where they belong.** Duration fields (DG-PPL, DG-IRA, DG-CPL, XC over 50 NM; built-in columns since step 9f4) can be columns in the main experience table instead of a separate table. Toggles and counts (flag, passenger count) are off by default, since a sum of passenger counts is rarely wanted.
 - **Every number can be tapped** to list the entries behind it.
 - **Rounding** is a report option (per flight, as ForeFlight does, or once on the total) and is printed on the report.
 - **Output:** on screen, print / PDF (landscape, as the sample), and CSV.
@@ -747,7 +758,7 @@ interface DraftEntry {
 
 ## 11. Build order
 
-Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9e and 9f1–9f3 built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
+Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9f built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
 
 | #     | Milestone                                                                                                    | What exists at the end                                                                            |
 | ----- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |

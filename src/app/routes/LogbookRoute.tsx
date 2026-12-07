@@ -225,9 +225,7 @@ function LogbookView({ logbook, bookId }: { logbook: Logbook; bookId: BookId }) 
       onEdit: editable
         ? () => void navigate(`/log/${encodeURIComponent(entry.id)}/edit`)
         : undefined,
-      cannotEdit: editable
-        ? undefined
-        : 'Flights where you gave instruction cannot be edited yet: they get their own form next.',
+      cannotEdit: editable ? undefined : 'This entry cannot be edited here.',
       onDelete: () => deleteEntry(store, entry.id, new Date().toISOString()),
       onRestore: () => restoreEntry(store, entry.id, new Date().toISOString()),
     };

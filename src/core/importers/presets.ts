@@ -39,26 +39,11 @@ export interface CustomFieldDef {
   kind: CustomFieldKind;
 }
 
-/** This pilot's user-defined fields, the ones `COLUMN_PRESETS` fills in. */
+/**
+ * This pilot's user-defined fields, the ones `COLUMN_PRESETS` fills in. The dual-given
+ * columns are not among them: they become level-of-instruction ticks (`./levels.ts`).
+ */
 export const CUSTOM_FIELDS: readonly CustomFieldDef[] = [
-  {
-    id: 'dualGivenPPL',
-    label: 'Dual given, private pilot students',
-    short: 'DG-PPL',
-    kind: 'duration',
-  },
-  {
-    id: 'dualGivenIRA',
-    label: 'Dual given, instrument students',
-    short: 'DG-IRA',
-    kind: 'duration',
-  },
-  {
-    id: 'dualGivenCPL',
-    label: 'Dual given, commercial students',
-    short: 'DG-CPL',
-    kind: 'duration',
-  },
   { id: 'passengerCount', label: 'Passengers', short: 'Pax', kind: 'count' },
   { id: 'flag', label: 'Flagged', short: 'Flag', kind: 'toggle' },
 ];

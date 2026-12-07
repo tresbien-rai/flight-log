@@ -38,12 +38,14 @@ describe('editing an imported entry untouched', () => {
     let sessions = 0;
     let grounds = 0;
     let gaFlights = 0;
+    let instruction = 0;
     for (const [source, file, text] of FILES) {
       const imported = source === 'logten' ? importLogTen(text) : importForeFlight(text);
       const converted = toLogbook(imported, { airports }).logbook;
-      // The fixtures are GA flying: once with their own rules, on the GA form, and once as
-      // Part 121, where every flight takes the airline form. Between them, each form meets
-      // every shape of imported entry, with and without clock times and meter readings.
+      // The fixtures are GA flying: once with their own rules, on the GA and instruction
+      // forms, and once as Part 121, where every flight but instruction takes the airline
+      // form. Between them, each form meets every shape of imported entry, with and without
+      // clock times and meter readings.
       const asAirline = {
         ...converted,
         entries: converted.entries.map((e) =>
@@ -67,7 +69,10 @@ describe('editing an imported entry untouched', () => {
         );
         sessions += legs.filter((e) => e.kind === 'simulator').length;
         grounds += legs.filter((e) => e.kind === 'ground').length;
-        if (form === 'ga') gaFlights += legs.filter((e) => e.kind === 'flight').length;
+        if (form === 'ga') {
+          gaFlights += legs.filter((e) => e.kind === 'flight').length;
+          instruction += legs.filter((e) => e.durations.dualGiven > 0).length;
+        }
         checked += legs.length;
         for (const leg of legs) {
           for (const clockMode of ['utc', 'local'] as const) {
@@ -90,6 +95,7 @@ describe('editing an imported entry untouched', () => {
     expect(sessions).toBe(5);
     expect(grounds).toBe(3);
     expect(gaFlights).toBeGreaterThan(5);
+    expect(instruction).toBeGreaterThan(0);
     expect(changed).toEqual([]);
   });
 });

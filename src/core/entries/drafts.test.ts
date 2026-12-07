@@ -342,6 +342,19 @@ describe('nextLeg and returnTrip', () => {
     });
   });
 
+  it('keep an instruction flight on the instruction profile, with its levels', () => {
+    const lesson = {
+      ...previous,
+      rule: '91' as const,
+      durations: { ...previous.durations, dualGiven: previous.durations.total },
+      instructionLevels: ['private' as const],
+    };
+    const next = nextLeg(lesson);
+    expect(next.profile).toBe('instruction');
+    expect(next.fields.instructionLevels).toEqual(['private']);
+    expect(next.fields.instructionLevels).not.toBe(lesson.instructionLevels);
+  });
+
   it('send a turn back where it came from', () => {
     expect(returnTrip(previous).fields).toMatchObject({ from: 'KLAX', to: 'KSLC' });
   });

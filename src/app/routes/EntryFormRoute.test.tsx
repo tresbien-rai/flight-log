@@ -402,41 +402,6 @@ describe('editing an entry', () => {
     await waitFor(() => expect(screen.queryByText('Deleted')).not.toBeInTheDocument());
     expect((await readMainBook(store))?.entries[0]?.deletedAt).toBeUndefined();
   });
-
-  it('offers no Edit for an entry no form can edit yet, and says why', async () => {
-    const store = await storeWith(
-      makeEntry({
-        id: 'ga-1',
-        rule: '91',
-        airframeId: 'af:N700SK',
-        durations: { ...makeEntry().durations, dualGiven: 60 },
-      }),
-    );
-    await store.setSetting('app.selectedBook', 'main');
-    renderApp(store, '/entry/ga-1');
-    expect(
-      await screen.findByText(/Flights where you gave instruction cannot be edited yet/),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete…' })).toBeInTheDocument();
-    // Nor a next leg: the instruction form comes with step 9f4.
-    expect(screen.queryByRole('button', { name: 'Next leg' })).not.toBeInTheDocument();
-  });
-
-  it('says when an entry cannot be edited with this form yet', async () => {
-    const store = await storeWith(
-      makeEntry({
-        id: 'ga-1',
-        rule: '91',
-        airframeId: 'af:N700SK',
-        durations: { ...makeEntry().durations, dualGiven: 60 },
-      }),
-    );
-    renderApp(store, '/log/ga-1/edit');
-    expect(
-      await screen.findByText(/Flights where you gave instruction cannot be edited yet/),
-    ).toBeInTheDocument();
-  });
 });
 
 describe('the simulator form', () => {
@@ -762,6 +727,90 @@ describe('the GA form', () => {
     expect((await readMainBook(store))?.entries[0]).toMatchObject({
       rule: '121',
       durations: { total: 90 },
+    });
+  });
+
+  it('logs an instruction flight with its student and levels, and starts the next one alike', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithCessna();
+    renderApp(store, '/log/new');
+    await user.click(await screen.findByRole('radio', { name: 'Instruction' }));
+    expect(screen.getByRole('heading', { name: 'New instruction flight' })).toBeInTheDocument();
+    const flight = section('Flight');
+    expect(within(flight).getByLabelText('Tail')).toHaveValue('N12345');
+    const date = within(flight).getByLabelText(/Date/);
+    await user.clear(date);
+    await user.type(date, '2024-05-02');
+    await user.type(within(flight).getByLabelText('From'), 'slc');
+
+    const levels = section('Instruction given');
+    await user.click(within(levels).getByRole('checkbox', { name: 'Private' }));
+    await user.click(within(levels).getByRole('checkbox', { name: 'Commercial' }));
+    const people = section('Crew');
+    expect(within(people).queryByRole('button', { name: '+ Instructor' })).not.toBeInTheDocument();
+    await user.click(within(people).getByRole('button', { name: '+ Student' }));
+    await user.type(screen.getByLabelText('Crew member 1 name'), 'Sam Sample');
+    const logged = section('Time logged');
+    await user.type(within(logged).getByLabelText('Total'), '1.2');
+    expect(within(logged).getByLabelText('Dual given')).toHaveAttribute('placeholder', '1:12');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved to My logbook')).toBeInTheDocument();
+    const saved = (await readMainBook(store))?.entries.find((e) => e.id !== 'm-1');
+    expect(saved).toMatchObject({
+      rule: '91',
+      from: 'KSLC',
+      durations: { total: 72, pic: 72, dualGiven: 72 },
+      instructionLevels: ['private', 'commercial'],
+      crew: [{ personId: 'p:sam sample', role: 'student' }],
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Next leg' }));
+    expect(await screen.findByRole('heading', { name: 'Next leg' })).toBeInTheDocument();
+    expect(
+      within(section('Instruction given')).getByRole('checkbox', { name: 'Commercial' }),
+    ).toBeChecked();
+    expect(screen.getByLabelText('Crew member 1 name')).toHaveValue('Sam Sample');
+  });
+
+  it('asks for dual given on an instruction flight', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithCessna();
+    renderApp(store, '/log/new');
+    await user.click(await screen.findByRole('radio', { name: 'Instruction' }));
+    const flight = section('Flight');
+    await user.type(within(flight).getByLabelText('From'), 'slc');
+    const logged = section('Time logged');
+    await user.type(within(logged).getByLabelText('Total'), '1.0');
+    await user.type(within(logged).getByLabelText('Dual given'), '0');
+    expect(
+      within(section('Time logged')).getByText(/An instruction flight has dual given/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('takes an edited GA flight to instruction and back', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithCessna();
+    renderApp(store, '/log/m-1/edit');
+    await user.click(await screen.findByRole('radio', { name: 'Instruction' }));
+    await user.click(
+      within(section('Instruction given')).getByRole('checkbox', { name: 'Instrument' }),
+    );
+    await user.click(screen.getByRole('radio', { name: 'GA' }));
+    expect(screen.queryByRole('region', { name: 'Instruction given' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
+    await user.click(screen.getByRole('radio', { name: 'Instruction' }));
+    await user.click(
+      within(section('Instruction given')).getByRole('checkbox', { name: 'Instrument' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to the entry' })).toBeInTheDocument();
+    expect((await readMainBook(store))?.entries[0]).toMatchObject({
+      rule: '91',
+      durations: { total: 90, pic: 90, dualGiven: 90 },
+      instructionLevels: ['instrument'],
     });
   });
 });

@@ -34,6 +34,8 @@ export type SectionId = (typeof SECTION_IDS)[number];
  * The `pic…` columns are worked out per flight: PIC time that was also night (the smaller of
  * PIC and night), also cross-country, also instrument (actual plus simulated); PIC time in a
  * turbine or a multi-engine aircraft.
+ *
+ * The `dualGiven…` levels are the whole dual given of each flight ticked with that level.
  */
 export const BUILT_IN_COLUMNS = [
   'total',
@@ -45,6 +47,9 @@ export const BUILT_IN_COLUMNS = [
   'actualInstrument',
   'simulatedInstrument',
   'dualGiven',
+  'dualGivenPrivate',
+  'dualGivenInstrument',
+  'dualGivenCommercial',
   'dualReceived',
   'solo',
   'picNight',

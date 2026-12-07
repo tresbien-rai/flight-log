@@ -310,6 +310,49 @@ describe('entries: basic fields', () => {
     expect(Object.keys(e.durations)).toHaveLength(13);
   });
 
+  it('turns the dual-given custom durations into level-of-instruction ticks', () => {
+    const { logbook, notes } = toLogbook(
+      res([
+        rec({
+          line: 2,
+          durations: { total: 90, pic: 90, dualGiven: 90 },
+          custom: { dualGivenCPL: 90, dualGivenPPL: 90, dualGivenIRA: 0, passengerCount: 1 },
+        }),
+        rec({
+          line: 3,
+          durations: { total: 90, pic: 90, dualGiven: 90 },
+          custom: { dualGivenIRA: 54 },
+        }),
+        rec({ line: 4, durations: { total: 60, pic: 60 }, custom: { dualGivenPPL: 60 } }),
+        rec({ line: 5, durations: { total: 60, pic: 60, dualGiven: 60 } }),
+      ]),
+    );
+    const [whole, part, none, unticked] = logbook.entries;
+    expect(whole).toMatchObject({
+      instructionLevels: ['private', 'commercial'],
+      custom: { passengerCount: 1 },
+    });
+    expect(part).toMatchObject({ instructionLevels: ['instrument'], custom: {} });
+    expect(none?.instructionLevels).toBeUndefined();
+    expect(none?.custom).toEqual({});
+    expect(unticked?.instructionLevels).toBeUndefined();
+    expect(notes.filter((n) => n.code === 'instruction-level')).toEqual([
+      {
+        code: 'instruction-level',
+        line: 3,
+        entryId: 'logten:3',
+        message:
+          'DG-IRA has 0.9 h of the 1.5 h dual given; the level is ticked for the whole of it.',
+      },
+      {
+        code: 'instruction-level',
+        line: 4,
+        entryId: 'logten:4',
+        message: 'DG-PPL has 1.0 h but the flight has no dual given, so no level is ticked.',
+      },
+    ]);
+  });
+
   it('corrects a flight in a device to a simulator', () => {
     const { logbook, notes } = toLogbook(
       res([rec({ tail: 'SIM1' })], [ac('SIM1', { deviceLevel: 'FTD' })]),

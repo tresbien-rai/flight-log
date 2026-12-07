@@ -72,6 +72,7 @@ const logbook: Logbook = makeLogbook({
       durations: { total: 62, pic: 62, night: 20, crossCountry: 62, dualGiven: 62 },
       landings: { dayFullStop: 1, nightTouchAndGo: 2 },
       custom: { dgPpl: 62, pax: 2, flag: true, note: 'x' },
+      instructionLevels: ['private', 'commercial'],
     }),
     makeEntry({
       id: 'g2',
@@ -320,6 +321,15 @@ describe('experienceReport: columns', () => {
       ['Flag', 'count'],
     ]);
     expect(s.total?.cells.map((c) => c.value)).toEqual([62, 3, 1]);
+  });
+
+  it('gives each level of instruction the dual given of the flights ticked with it', () => {
+    const s = section(
+      run(only({ types: ['dualGivenPrivate', 'dualGivenInstrument', 'dualGivenCommercial'] })),
+      'types',
+    );
+    expect(s.columns.map((c) => c.short)).toEqual(['DG-PPL', 'DG-IRA', 'DG-CPL']);
+    expect(table(s)['C-172S']).toEqual([62, 0, 62]);
   });
 
   it('ignores unknown, duplicate and wrong-section columns', () => {
