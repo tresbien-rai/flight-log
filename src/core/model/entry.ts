@@ -92,6 +92,19 @@ export const INSTRUCTION_LEVEL_NAMES: Record<InstructionLevel, string> = {
   commercial: 'Commercial',
 };
 
+/**
+ * Events an entry can be marked with, for finding them again and, later, for currency
+ * (DESIGN §5, "Fields"). `pic-check` is the pilot-in-command proficiency check of 14 CFR 61.58.
+ */
+export const ENTRY_MARKS = ['flight-review', 'ipc', 'checkride', 'pic-check'] as const;
+export type EntryMark = (typeof ENTRY_MARKS)[number];
+export const ENTRY_MARK_NAMES: Record<EntryMark, string> = {
+  'flight-review': 'Flight review',
+  ipc: 'Instrument proficiency check',
+  checkride: 'Checkride',
+  'pic-check': 'PIC proficiency check (61.58)',
+};
+
 export interface CrewMember {
   personId: string;
   role: CrewRole;
@@ -177,6 +190,12 @@ export interface Entry {
    * Absent when none is ticked.
    */
   instructionLevels?: InstructionLevel[];
+  /** People carried who are not crew. Absent when none. */
+  passengerCount?: number;
+  /** A flight of note, to find again quickly. Absent when not flagged. */
+  flagged?: true;
+  /** Events this entry records, in `ENTRY_MARKS` order. Absent when none. */
+  marks?: EntryMark[];
   /** Keyed by custom field id. */
   custom: Record<string, CustomValue>;
   remarks?: string;

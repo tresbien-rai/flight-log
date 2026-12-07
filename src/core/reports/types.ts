@@ -36,6 +36,7 @@ export type SectionId = (typeof SECTION_IDS)[number];
  * turbine or a multi-engine aircraft.
  *
  * The `dualGiven…` levels are the whole dual given of each flight ticked with that level.
+ * `passengerCount` adds up the passengers carried; `flagged` counts flagged flights.
  */
 export const BUILT_IN_COLUMNS = [
   'total',
@@ -66,6 +67,8 @@ export const BUILT_IN_COLUMNS = [
   'allLandings',
   'approaches',
   'holds',
+  'passengerCount',
+  'flagged',
   'simulator',
 ] as const;
 

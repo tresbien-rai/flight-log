@@ -316,7 +316,7 @@ describe('entries: basic fields', () => {
         rec({
           line: 2,
           durations: { total: 90, pic: 90, dualGiven: 90 },
-          custom: { dualGivenCPL: 90, dualGivenPPL: 90, dualGivenIRA: 0, passengerCount: 1 },
+          custom: { dualGivenCPL: 90, dualGivenPPL: 90, dualGivenIRA: 0, note: 'kept' },
         }),
         rec({
           line: 3,
@@ -330,7 +330,7 @@ describe('entries: basic fields', () => {
     const [whole, part, none, unticked] = logbook.entries;
     expect(whole).toMatchObject({
       instructionLevels: ['private', 'commercial'],
-      custom: { passengerCount: 1 },
+      custom: { note: 'kept' },
     });
     expect(part).toMatchObject({ instructionLevels: ['instrument'], custom: {} });
     expect(none?.instructionLevels).toBeUndefined();
@@ -351,6 +351,32 @@ describe('entries: basic fields', () => {
         message: 'DG-PPL has 1.0 h but the flight has no dual given, so no level is ticked.',
       },
     ]);
+  });
+
+  it('moves passenger count, the flag and the event marks out of custom', () => {
+    const { logbook, notes } = toLogbook(
+      res([
+        rec({
+          line: 2,
+          custom: { passengerCount: 3, flag: true, checkride: true, flightReview: true, a: 1 },
+        }),
+        rec({ line: 3, custom: { passengerCount: 0, flag: false, ipc: false } }),
+        rec({ line: 4, custom: { passengerCount: 1.5, picCheck: 'yes' } }),
+      ]),
+    );
+    const [marked, cleared, unreadable] = logbook.entries;
+    expect(marked).toMatchObject({
+      passengerCount: 3,
+      flagged: true,
+      marks: ['flight-review', 'checkride'],
+      custom: { a: 1 },
+    });
+    expect(cleared?.custom).toEqual({});
+    expect(cleared).not.toHaveProperty('passengerCount');
+    expect(cleared).not.toHaveProperty('flagged');
+    expect(cleared).not.toHaveProperty('marks');
+    expect(unreadable?.custom).toEqual({ passengerCount: 1.5, picCheck: 'yes' });
+    expect(notes.filter((n) => n.code === 'custom-field').map((n) => n.line)).toEqual([4, 4]);
   });
 
   it('corrects a flight in a device to a simulator', () => {

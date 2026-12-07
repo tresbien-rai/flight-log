@@ -617,6 +617,19 @@ describe('user-defined columns', () => {
     expect(rec.custom['bare']).toBeUndefined();
   });
 
+  it("maps ForeFlight's own columns that a mapping names", () => {
+    const cols = [...COLS, 'Checkride (FAA)', 'IPC (FAA)'];
+    const opts = {
+      columns: {
+        'Checkride (FAA)': { custom: 'checkride', type: 'toggle' as const },
+        'IPC (FAA)': { custom: 'ipc', type: 'toggle' as const },
+      },
+    };
+    const { rec } = one({ 'Checkride (FAA)': 'TRUE', 'IPC (FAA)': '' }, cols, opts);
+    expect(rec.custom).toEqual({ checkride: true });
+    expect(one({ 'Checkride (FAA)': 'TRUE' }, cols).rec.custom).toEqual({});
+  });
+
   it('bad values under a mapping warn and set nothing', () => {
     const { res, rec } = one({ '[Hours]XC (50NM)': 'x', '[Toggle]Part 121': 'huh' }, withCols, {
       columns: {

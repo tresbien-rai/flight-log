@@ -62,6 +62,10 @@ const FIELD_LABELS: Record<string, string> = {
   'custom.dualGivenCPL': 'Dual given, commercial',
   'custom.passengerCount': 'Passengers',
   'custom.flag': 'Flag',
+  'custom.flightReview': 'Flight review',
+  'custom.ipc': 'Instrument proficiency check',
+  'custom.checkride': 'Checkride',
+  'custom.picCheck': 'PIC proficiency check (61.58)',
 };
 
 export function fieldLabel(field: DecisionField): string {

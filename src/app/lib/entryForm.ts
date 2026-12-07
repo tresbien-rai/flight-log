@@ -39,6 +39,7 @@ import {
 import { nameKey, parseName } from '@core/importers';
 import {
   DURATION_FIELDS,
+  ENTRY_MARKS,
   INSTRUCTION_LEVELS,
   valueOn,
   type Airframe,
@@ -50,6 +51,7 @@ import {
   type Entry,
   type EntryKind,
   type EntryEvent,
+  type EntryMark,
   type InstructionLevel,
   type Logbook,
   type Person,
@@ -227,6 +229,11 @@ export interface FormState {
   crew: CrewRow[];
   /** On the instruction form: the levels ticked. */
   levels: InstructionLevel[];
+  /** People carried, as typed; blank for none. */
+  passengerCount: string;
+  flagged: boolean;
+  /** The event marks ticked. */
+  marks: EntryMark[];
   /** Typed over what is worked out; blank keeps the worked-out value. */
   durations: Partial<Record<TypedDuration, string>>;
   holds: string;
@@ -274,9 +281,22 @@ export interface FormEvaluation {
 /** Parts of the form a saved draft from before they existed lacks. */
 const LATER_PARTS: Pick<
   FormState,
-  'device' | 'deviceLevel' | 'deviceType' | 'hobbsOut' | 'hobbsIn' | 'tachOut' | 'tachIn' | 'levels'
+  | 'device'
+  | 'deviceLevel'
+  | 'deviceType'
+  | 'hobbsOut'
+  | 'hobbsIn'
+  | 'tachOut'
+  | 'tachIn'
+  | 'levels'
+  | 'passengerCount'
+  | 'flagged'
+  | 'marks'
 > = {
   levels: [],
+  passengerCount: '',
+  flagged: false,
+  marks: [],
   device: '',
   deviceLevel: '',
   deviceType: '',
@@ -525,6 +545,17 @@ export function evaluateForm(
     const levels = INSTRUCTION_LEVELS.filter((l) => state.levels.includes(l));
     if (levels.length > 0) fields.instructionLevels = levels;
   }
+  if (fills.has('passengerCount') && state.passengerCount.trim() !== '') {
+    const count = Number(state.passengerCount);
+    if (!Number.isInteger(count) || count < 0) {
+      problems.push({ field: 'passengerCount', message: 'Passengers is a whole number.' });
+    } else if (count > 0) fields.passengerCount = count;
+  }
+  if (fills.has('flagged') && state.flagged) fields.flagged = true;
+  if (fills.has('marks')) {
+    const marks = ENTRY_MARKS.filter((m) => state.marks.includes(m));
+    if (marks.length > 0) fields.marks = marks;
+  }
   if (state.remarks.trim()) fields.remarks = state.remarks.trim();
 
   // Crew: people the book knows, and new ones.
@@ -726,6 +757,13 @@ const KEPT: readonly {
   { inputs: ['remarks'], keys: ['remarks'], problems: () => false },
   { inputs: ['crew'], keys: ['crew'], problems: () => false },
   { inputs: ['levels'], keys: ['instructionLevels'], problems: () => false },
+  {
+    inputs: ['passengerCount'],
+    keys: ['passengerCount'],
+    problems: (f) => f === 'passengerCount',
+  },
+  { inputs: ['flagged'], keys: ['flagged'], problems: () => false },
+  { inputs: ['marks'], keys: ['marks'], problems: () => false },
 ];
 
 /** Parts of an entry the airline form fills in itself; the rest is carried in `base`. */
@@ -753,6 +791,9 @@ const FLIGHT_KEYS = [
   'route',
   'remarks',
   'crew',
+  'passengerCount',
+  'flagged',
+  'marks',
 ] as const satisfies readonly (keyof Entry)[];
 
 /**
@@ -768,6 +809,8 @@ const SIMULATOR_KEYS = [
   'holds',
   'remarks',
   'crew',
+  'flagged',
+  'marks',
 ] as const satisfies readonly (keyof Entry)[];
 
 /** Parts of an entry the ground form fills in: anything else an import gave is kept. */
@@ -777,6 +820,7 @@ const GROUND_KEYS = [
   'durations',
   'remarks',
   'crew',
+  'flagged',
 ] as const satisfies readonly (keyof Entry)[];
 
 /** The GA form adds hobbs and tach readings to the flight's parts. */
@@ -877,6 +921,9 @@ export function formFromEntry(
       return { name: person?.name ?? c.personId.replace(/^p:/, ''), role: c.role };
     }),
     levels: [...(entry.instructionLevels ?? [])],
+    passengerCount: entry.passengerCount ? String(entry.passengerCount) : '',
+    flagged: entry.flagged === true,
+    marks: [...(entry.marks ?? [])],
     durations: {},
     holds: entry.holds > 0 && entry.kind !== 'ground' ? String(entry.holds) : '',
     route: isFlight ? (entry.route ?? '') : '',
@@ -1049,6 +1096,9 @@ export function formFromDraft(
       return { name: person?.name ?? c.personId.replace(/^p:/, ''), role: c.role };
     }),
     levels: [...(f.instructionLevels ?? [])],
+    passengerCount: '',
+    flagged: false,
+    marks: [],
     durations: {},
     holds: '',
     route: '',

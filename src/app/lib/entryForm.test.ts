@@ -852,3 +852,94 @@ describe('GA flights', () => {
     expect(switchableProfiles('simulator')).toEqual(['simulator']);
   });
 });
+
+describe('passengers, the flag and event marks', () => {
+  it('saves a passenger count, the flag and the marks ticked, in their own order', () => {
+    const result = evaluateForm(
+      form({ passengerCount: '76', flagged: true, marks: ['checkride', 'flight-review'] }),
+      ctx,
+      ids,
+    );
+    expect(result.problems).toEqual([]);
+    expect(result.finished.ok && result.finished.entry).toMatchObject({
+      passengerCount: 76,
+      flagged: true,
+      marks: ['flight-review', 'checkride'],
+    });
+  });
+
+  it('leaves the fields out when none is given', () => {
+    const result = evaluateForm(form({ passengerCount: '0' }), ctx, ids);
+    if (!result.finished.ok) throw new Error('not finished');
+    expect(result.finished.entry).not.toHaveProperty('passengerCount');
+    expect(result.finished.entry).not.toHaveProperty('flagged');
+    expect(result.finished.entry).not.toHaveProperty('marks');
+  });
+
+  it('asks for a whole number of passengers', () => {
+    for (const passengerCount of ['2.5', '-1', 'many']) {
+      const result = evaluateForm(form({ passengerCount }), ctx, ids);
+      expect(result.problems.map((p) => p.field)).toContain('passengerCount');
+    }
+  });
+
+  it('opens an entry with them, and saves it untouched unchanged', () => {
+    const typed = evaluateForm(
+      form({ passengerCount: '12', flagged: true, marks: ['ipc'] }),
+      ctx,
+      ids,
+    );
+    if (!typed.finished.ok) throw new Error('not finished');
+    const entry = typed.finished.entry;
+    const editCtx = { ...ctx, logbook: makeLogbook({ ...logbook, entries: [entry] }) };
+    const state = formFromEntry(entry, editCtx, { clockMode: 'utc' });
+    expect(state).toMatchObject({ passengerCount: '12', flagged: true, marks: ['ipc'] });
+    expect(evaluateForm(state, editCtx, ids).unchanged).toBe(true);
+    const unflagged = evaluateForm({ ...state, flagged: false, marks: [] }, editCtx, ids);
+    if (!unflagged.finished.ok) throw new Error('not finished');
+    expect(unflagged.finished.entry).not.toHaveProperty('flagged');
+    expect(unflagged.finished.entry).not.toHaveProperty('marks');
+    expect(unflagged.finished.entry.passengerCount).toBe(12);
+  });
+
+  it('flags a ground session, and marks a simulator session', () => {
+    const ground = evaluateForm(
+      {
+        ...formFromDraft(newDraft('ground', '2026-06-30'), ctx, { clockMode: 'utc' }),
+        durations: { groundTraining: '1:00' },
+        flagged: true,
+        // A ground session has no event marks or passengers.
+        marks: ['ipc'],
+        passengerCount: '3',
+      },
+      ctx,
+      ids,
+    );
+    expect(ground.finished.ok && ground.finished.entry).toMatchObject({ flagged: true });
+    expect(ground.finished.ok && ground.finished.entry).not.toHaveProperty('marks');
+    expect(ground.finished.ok && ground.finished.entry).not.toHaveProperty('passengerCount');
+  });
+
+  it('does not carry them to the next leg', () => {
+    const last = makeEntry({ id: 'e1', date: '2026-06-30', rule: '121', to: 'KLAX' });
+    const state = formFromDraft(
+      nextLeg({ ...last, passengerCount: 50, flagged: true, marks: ['checkride'] }),
+      ctx,
+      { clockMode: 'utc' },
+    );
+    expect(state).toMatchObject({ passengerCount: '', flagged: false, marks: [] });
+  });
+
+  it('fills them in for a form saved before they existed', () => {
+    const saved = form();
+    const old = { ...saved } as Partial<FormState>;
+    delete old.passengerCount;
+    delete old.flagged;
+    delete old.marks;
+    expect(completeForm(old as FormState)).toMatchObject({
+      passengerCount: '',
+      flagged: false,
+      marks: [],
+    });
+  });
+});

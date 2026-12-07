@@ -823,3 +823,36 @@ describe('the GA form', () => {
     expect(screen.getByText(/rebuilding My logbook then brings that one in/)).toBeInTheDocument();
   });
 });
+
+describe('passengers, the flag and event marks', () => {
+  it('logs an airline leg with its passengers, flagged', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithFleet();
+    renderApp(store, '/log/new');
+    await typeLeg(user);
+
+    await user.type(within(section('Crew')).getByLabelText('Passenger count'), '65');
+    // Event marks are switched off on the airline form by default.
+    const flag = section('Flag');
+    expect(within(flag).queryByRole('checkbox', { name: 'Checkride' })).not.toBeInTheDocument();
+    await user.click(within(flag).getByRole('checkbox', { name: 'Flagged' }));
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved to My logbook')).toBeInTheDocument();
+    const saved = (await readMainBook(store))?.entries[0];
+    expect(saved).toMatchObject({ passengerCount: 65, flagged: true });
+    expect(saved?.marks).toBeUndefined();
+  });
+
+  it('marks a simulator session as a checkride, without passengers', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithFleet();
+    renderApp(store, '/log/new');
+    await user.click(await screen.findByRole('radio', { name: 'Simulator' }));
+    expect(screen.queryByLabelText('Passenger count')).not.toBeInTheDocument();
+    const marks = section('Flag and events');
+    await user.click(within(marks).getByRole('checkbox', { name: 'Checkride' }));
+    expect(within(marks).getByRole('checkbox', { name: 'Checkride' })).toBeChecked();
+    expect(within(marks).getByRole('checkbox', { name: 'Flagged' })).not.toBeChecked();
+  });
+});

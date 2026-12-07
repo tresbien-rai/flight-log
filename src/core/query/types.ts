@@ -8,6 +8,7 @@ import type {
   Durations,
   Entry,
   EntryKind,
+  EntryMark,
   OperatingRule,
   Person,
   Seat,
@@ -29,10 +30,13 @@ export interface LogbookIndex {
   dateRange: { first: string; last: string } | undefined;
 }
 
+/** What the logbook can be narrowed to by marks: the pilot's flag, or an event mark. */
+export type MarkFilter = 'flagged' | EntryMark;
+
 export interface EntryFilter {
   /**
    * Free text, matched case-insensitively against tail, from, to, route, flight number,
-   * aircraft type id, crew names and remarks. Several words must all match.
+   * aircraft type id, crew names, event marks and remarks. Several words must all match.
    */
   text?: string;
   /** Inclusive `YYYY-MM-DD` bounds on the entry date. */
@@ -49,6 +53,11 @@ export interface EntryFilter {
   entryIds?: readonly string[];
   /** Only entries whose id is in `flagged` (e.g. entries with validation findings). */
   onlyFlagged?: boolean;
+  /**
+   * Entries the pilot flagged (`Entry.flagged`, not findings) or marked with an event, any of
+   * these. Empty or absent means "any".
+   */
+  marks?: MarkFilter[];
 }
 
 export interface Totals {

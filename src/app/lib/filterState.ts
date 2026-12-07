@@ -2,8 +2,8 @@
  * The logbook filter as it lives in the URL query string. Pure functions only:
  * `parseFilterState(serializeFilterState(s))` gives back `s` for any valid state.
  */
-import type { EntryFilter, SortOrder } from '@core/query';
-import type { EntryKind, OperatingRule } from '@core/model';
+import type { EntryFilter, MarkFilter, SortOrder } from '@core/query';
+import { ENTRY_MARKS, type EntryKind, type OperatingRule } from '@core/model';
 
 /** The rule toggles shown on screen. "other" covers every rule that is not 91 or 121. */
 export type RuleKey = '91' | '121' | 'other';
@@ -19,6 +19,8 @@ export interface FilterState {
   dateFrom: string;
   dateTo: string;
   withFindings: boolean;
+  /** Flagged by the pilot or marked with an event, any of these. */
+  marks: MarkFilter[];
   /**
    * Show only the entries behind a number tapped on the experience report. The list itself is
    * held in memory by the shell, so it does not survive a reload.
@@ -29,6 +31,7 @@ export interface FilterState {
 
 export const RULE_KEYS: readonly RuleKey[] = ['91', '121', 'other'];
 export const KINDS: readonly EntryKind[] = ['flight', 'simulator', 'ground'];
+export const MARK_KEYS: readonly MarkFilter[] = ['flagged', ...ENTRY_MARKS];
 
 export const DEFAULT_FILTER: FilterState = {
   text: '',
@@ -39,6 +42,7 @@ export const DEFAULT_FILTER: FilterState = {
   dateFrom: '',
   dateTo: '',
   withFindings: false,
+  marks: [],
   fromReport: false,
   order: 'newest',
 };
@@ -64,6 +68,7 @@ export function parseFilterState(params: URLSearchParams): FilterState {
     dateFrom: date('from'),
     dateTo: date('to'),
     withFindings: params.get('findings') === '1',
+    marks: pick(params.getAll('mark'), MARK_KEYS),
     fromReport: params.get('report') === '1',
     order: params.get('order') === 'oldest' ? 'oldest' : 'newest',
   };
@@ -80,12 +85,16 @@ export function serializeFilterState(state: FilterState): URLSearchParams {
   if (state.dateFrom !== '') params.set('from', state.dateFrom);
   if (state.dateTo !== '') params.set('to', state.dateTo);
   if (state.withFindings) params.set('findings', '1');
+  for (const m of state.marks) params.append('mark', m);
   if (state.fromReport) params.set('report', '1');
   if (state.order === 'oldest') params.set('order', 'oldest');
   return params;
 }
 
-/** How many separate filters are on (text, rule, kind, type, aircraft, dates, findings, report). */
+/**
+ * How many separate filters are on (text, rule, kind, type, aircraft, dates, findings, marks,
+ * report).
+ */
 export function countActiveFilters(state: FilterState): number {
   return [
     state.text.trim() !== '',
@@ -95,6 +104,7 @@ export function countActiveFilters(state: FilterState): number {
     state.aircraftIds.length > 0,
     state.dateFrom !== '' || state.dateTo !== '',
     state.withFindings,
+    state.marks.length > 0,
     state.fromReport,
   ].filter(Boolean).length;
 }
@@ -126,5 +136,6 @@ export function toEntryFilter(state: FilterState): EntryFilter {
     typeIds: state.typeIds,
     aircraftIds: state.aircraftIds,
     onlyFlagged: state.withFindings,
+    marks: state.marks,
   };
 }

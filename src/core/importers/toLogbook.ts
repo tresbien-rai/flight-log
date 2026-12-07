@@ -22,6 +22,7 @@ import {
   type TrainingDevice,
 } from '../model';
 import { instantAfter, localDateOf, minutesBetween, resolveUtcClock } from '../time/zone';
+import { builtInsFromCustom } from './builtins';
 import { levelsFromCustom } from './levels';
 import { canonicalFlightNumber, clean, nameKey, parseName } from './normalize';
 import type { ImportResult, SourceAircraft, SourceRecord } from './types';
@@ -432,6 +433,8 @@ export function toLogbook(
     const landings = deriveLandings(rec, note);
     const levels = levelsFromCustom(rec.custom, durations.dualGiven);
     for (const message of levels.problems) note('instruction-level', message);
+    const builtIns = builtInsFromCustom(levels.custom);
+    for (const message of builtIns.problems) note('custom-field', message);
 
     return {
       id,
@@ -457,7 +460,8 @@ export function toLogbook(
       goArounds: rec.counts.goArounds ?? 0,
       crew,
       ...(levels.levels.length > 0 ? { instructionLevels: levels.levels } : {}),
-      custom: levels.custom,
+      ...builtIns.fields,
+      custom: builtIns.custom,
       remarks: rec.remarks,
       source: { kind: 'import', batchId: options.batchId ?? result.source },
       acknowledged: [],

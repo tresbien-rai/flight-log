@@ -31,6 +31,7 @@ describe('filter state in the URL', () => {
       dateFrom: '2024-01-01',
       dateTo: '2024-12-31',
       withFindings: true,
+      marks: ['flagged', 'flight-review', 'ipc', 'checkride', 'pic-check'],
       fromReport: true,
       order: 'oldest',
     };
@@ -46,6 +47,8 @@ describe('filter state in the URL', () => {
       { dateFrom: '2020-02-29' },
       { dateTo: '2020-03-01' },
       { withFindings: true },
+      { marks: ['flagged'] },
+      { marks: ['checkride'] },
       { fromReport: true },
       { order: 'oldest' },
     ];
@@ -69,6 +72,7 @@ describe('filter state in the URL', () => {
     expect(state.kinds).toEqual([]);
     expect(state.dateFrom).toBe('');
     expect(state.order).toBe('newest');
+    expect(parse('mark=ipc&mark=bogus&mark=flagged').marks).toEqual(['flagged', 'ipc']);
   });
 
   it('puts repeated values in a fixed order so equal states give equal URLs', () => {
@@ -95,6 +99,7 @@ describe('filter helpers', () => {
     expect(isFiltered({ ...DEFAULT_FILTER, text: '  ' })).toBe(false);
     expect(isFiltered({ ...DEFAULT_FILTER, withFindings: true })).toBe(true);
     expect(isFiltered({ ...DEFAULT_FILTER, fromReport: true })).toBe(true);
+    expect(isFiltered({ ...DEFAULT_FILTER, marks: ['flagged'] })).toBe(true);
   });
 
   it('clears filters but keeps the sort order', () => {
@@ -110,6 +115,12 @@ describe('filter helpers', () => {
   it('maps "other" to every rule that is not 91 or 121', () => {
     const filter = toEntryFilter({ ...DEFAULT_FILTER, rules: ['121', 'other'] });
     expect(filter.rules).toEqual(['121', '135', 'other']);
+  });
+
+  it('passes the marks to the core filter, apart from findings', () => {
+    const filter = toEntryFilter({ ...DEFAULT_FILTER, marks: ['flagged', 'ipc'] });
+    expect(filter.marks).toEqual(['flagged', 'ipc']);
+    expect(filter.onlyFlagged).toBe(false);
   });
 
   it('turns empty date strings into absent bounds', () => {

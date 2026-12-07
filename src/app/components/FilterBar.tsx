@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import type { AircraftType } from '@core/model';
-import type { EntryKind } from '@core/model';
+import { ENTRY_MARK_NAMES, type AircraftType, type EntryKind } from '@core/model';
+import type { MarkFilter } from '@core/query';
 import { matchingQuickRange, quickRanges, todayIso } from '../lib/dates';
 import { shortDate } from '../lib/format';
 import {
   countActiveFilters,
   KINDS,
+  MARK_KEYS,
   RULE_KEYS,
   type FilterState,
   type RuleKey,
@@ -31,6 +32,14 @@ function dateSummary(filter: FilterState, today: string): string {
   const from = filter.dateFrom ? shortDate(filter.dateFrom) : 'start';
   const to = filter.dateTo ? shortDate(filter.dateTo) : 'now';
   return `${from} – ${to}`;
+}
+
+const MARK_LABELS: Record<MarkFilter, string> = { flagged: 'Flagged', ...ENTRY_MARK_NAMES };
+
+function markSummary(marks: readonly MarkFilter[]): string {
+  if (marks.length === 0) return 'Marks';
+  if (marks.length === 1) return marks[0] === 'flagged' ? 'Flagged' : '1 mark';
+  return `${marks.length} marks`;
 }
 
 function typeSummary(count: number): string {
@@ -205,6 +214,33 @@ export function FilterBar({
               />
             </label>
           </div>
+        </Popover>
+
+        <Popover label={markSummary(filter.marks)} active={filter.marks.length > 0}>
+          <p className="popover-title">Flagged or marked</p>
+          <ul className="check-list">
+            {MARK_KEYS.map((m) => (
+              <li key={m}>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={filter.marks.includes(m)}
+                    onChange={() =>
+                      update({
+                        marks: MARK_KEYS.filter((k) => toggled(filter.marks, m).includes(k)),
+                      })
+                    }
+                  />
+                  <span>{MARK_LABELS[m]}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {filter.marks.length > 0 ? (
+            <button type="button" className="btn" onClick={() => update({ marks: [] })}>
+              Any entry
+            </button>
+          ) : null}
         </Popover>
 
         <button
