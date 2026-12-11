@@ -7,6 +7,7 @@ import { useSelectedBook } from '../hooks/useSelectedBook';
 import type { ReportList, ShellContext } from '../routes/shellContext';
 import { DriveSyncProvider } from '../sync/DriveSyncProvider';
 import { BookSwitcher } from './BookSwitcher';
+import { SyncStatus } from './SyncStatus';
 
 export function AppShell() {
   const { state: books, retry: retryBooks } = useBooks();
@@ -73,6 +74,7 @@ export function AppShell() {
               Settings
             </Link>
           </nav>
+          <SyncStatus />
           <Link
             to="/log/new"
             className={`btn btn-primary app-new${pathname.startsWith('/log/') ? ' is-current' : ''}`}

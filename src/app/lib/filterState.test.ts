@@ -31,6 +31,7 @@ describe('filter state in the URL', () => {
       dateFrom: '2024-01-01',
       dateTo: '2024-12-31',
       withFindings: true,
+      withErrors: true,
       marks: ['flagged', 'flight-review', 'ipc', 'checkride', 'pic-check'],
       fromReport: true,
       order: 'oldest',
@@ -47,6 +48,7 @@ describe('filter state in the URL', () => {
       { dateFrom: '2020-02-29' },
       { dateTo: '2020-03-01' },
       { withFindings: true },
+      { withErrors: true },
       { marks: ['flagged'] },
       { marks: ['checkride'] },
       { fromReport: true },
@@ -115,6 +117,11 @@ describe('filter helpers', () => {
   it('maps "other" to every rule that is not 91 or 121', () => {
     const filter = toEntryFilter({ ...DEFAULT_FILTER, rules: ['121', 'other'] });
     expect(filter.rules).toEqual(['121', '135', 'other']);
+  });
+
+  it('narrows to flagged ids for findings or errors', () => {
+    expect(toEntryFilter({ ...DEFAULT_FILTER, withErrors: true }).onlyFlagged).toBe(true);
+    expect(countActiveFilters({ ...DEFAULT_FILTER, withErrors: true })).toBe(1);
   });
 
   it('passes the marks to the core filter, apart from findings', () => {

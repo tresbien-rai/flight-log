@@ -17,6 +17,7 @@ import {
 } from '../lib/audit';
 import type { DisplayPrefs } from '../lib/prefs';
 import { formatInt } from '../lib/format';
+import { ErrorCount } from './ErrorCount';
 
 export interface OverviewActions {
   setBulk: (
@@ -31,6 +32,8 @@ export interface OverviewActions {
   showFixes: () => void;
   build: () => void;
   openMain: () => void;
+  /** Opens My logbook on the entries with errors. */
+  showErrors: () => void;
 }
 
 /** Fields whose real differences may be settled by one rule: they never change a total. */
@@ -420,6 +423,7 @@ export function AuditOverview({
             ))}
           </ul>
         ) : null}
+        {main ? <ErrorCount bookId="main" onShow={actions.showErrors} /> : null}
         {main ? (
           <p className="detail-note">
             Rebuilding replaces only the flights that came from the two exports. Flights you typed

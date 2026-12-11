@@ -23,6 +23,15 @@ export function worstSeverity(findings: readonly Finding[] | undefined): Severit
   return worst;
 }
 
+/** The ids of entries with at least one error. */
+export function entriesWithErrors(findings: ReadonlyMap<string, Finding[]>): Set<string> {
+  const ids = new Set<string>();
+  for (const [id, list] of findings) {
+    if (list.some((f) => f.severity === 'error')) ids.add(id);
+  }
+  return ids;
+}
+
 /** Findings grouped by every entry they name. */
 export function findingsByEntry(findings: readonly Finding[]): Map<string, Finding[]> {
   const map = new Map<string, Finding[]>();
