@@ -77,6 +77,11 @@ export async function restoreBackup(
   store: LogbookStore,
   backup: Backup,
   deps: { airports?: AirportLookup; now: () => string },
+  /**
+   * What the device holds now. An export file it already has, unchanged, keeps its book as it
+   * is instead of being read again (used when writing a merge).
+   */
+  current?: Backup,
 ): Promise<RestoreOutcome> {
   const snapshot: StoreSnapshot = {
     books: [],
@@ -92,7 +97,19 @@ export async function restoreBackup(
     const { logbook, ...info } = backup.main;
     snapshot.books.push({ book: 'main', logbook, info });
   }
+  const books = current ? await store.listBooks() : [];
   for (const file of backup.sources) {
+    const held = current?.sources.find(
+      (s) => s.source === file.source && s.importedAt === file.importedAt && s.text === file.text,
+    );
+    const info = books.find((b) => b.book === file.source);
+    const logbook = held && info ? await store.loadBook(file.source) : undefined;
+    if (logbook && info) {
+      const { book, entryCount, ...rest } = info;
+      void entryCount;
+      snapshot.books.push({ book, logbook, info: rest });
+      continue;
+    }
     try {
       const { logbook, info } = convertSource(
         file.source,

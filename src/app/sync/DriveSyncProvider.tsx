@@ -15,10 +15,10 @@ import {
   loadAirports,
   loadSyncMemory,
   readDriveCopy,
-  replaceDriveCopy,
   restoreFromDrive,
   syncWithDrive,
   type DriveApi,
+  type MergeReport,
   type RestoreOutcome,
   type SyncOutcome,
 } from '@storage/index';
@@ -50,7 +50,14 @@ export type SyncState =
   | { kind: 'signed-out' }
   | { kind: 'idle' }
   | { kind: 'syncing' }
-  | { kind: 'synced'; at: string; keptCopy?: string; uploaded: boolean }
+  | {
+      kind: 'synced';
+      at: string;
+      keptCopy?: string;
+      uploaded: boolean;
+      /** Drive's copy had changes from another device, merged in. */
+      merged?: MergeReport;
+    }
   /** This device was just replaced with Drive's logbook. */
   | { kind: 'restored'; outcome: RestoreOutcome }
   | { kind: 'failed'; message: string; advice: string };
@@ -59,8 +66,6 @@ export type SyncState =
 export type DriveChoice =
   /** This device is empty and Drive has a logbook. */
   | { kind: 'offer-restore'; remoteModified: string }
-  /** Drive's logbook changed elsewhere and this device has data too. */
-  | { kind: 'conflict'; remoteModified: string }
   /** The pilot asked to restore from Drive. */
   | { kind: 'restore' };
 
@@ -81,7 +86,6 @@ export interface DriveSync {
   /** Drive's logbook, for showing what a restore would bring. */
   loadDriveCopy(): Promise<{ backup: Backup; modifiedTime: string } | undefined>;
   restore(copy: { backup: Backup; modifiedTime: string }): Promise<RestoreOutcome>;
-  keepThisDevice(): Promise<void>;
   clearRecord(): void;
 }
 
@@ -138,6 +142,25 @@ function saveToken(token: GoogleToken | undefined) {
   } catch {
     // Only a reload loses it.
   }
+}
+
+/** What a merge did, in a line for the sync record. */
+export function mergeText(report: MergeReport): string {
+  const brought =
+    report.fromRemote === 0
+      ? 'Drive’s copy had nothing new for this device'
+      : `brought in ${report.fromRemote === 1 ? '1 change' : `${report.fromRemote} changes`} from another device`;
+  const conflicts = report.conflicts.length;
+  const both =
+    conflicts === 0
+      ? ''
+      : ` ${conflicts === 1 ? '1 record was' : `${conflicts} records were`} changed on both devices: ${report.conflicts
+          .map(
+            (c) =>
+              `${c.part} ${c.key} (kept ${c.kept}’s${c.reason === 'newer' ? ', the newer' : ''})`,
+          )
+          .join('; ')}.`;
+  return `Merged with Drive: ${brought}.${both}`;
 }
 
 const clock = (ms: number) =>
@@ -241,7 +264,14 @@ export function DriveSyncProvider({
       switch (outcome.kind) {
         case 'uploaded':
           setLastSyncedAt(outcome.at);
-          setState({ kind: 'synced', at: outcome.at, keptCopy: outcome.keptCopy, uploaded: true });
+          setState({
+            kind: 'synced',
+            at: outcome.at,
+            keptCopy: outcome.keptCopy,
+            uploaded: true,
+            merged: outcome.merged,
+          });
+          if (outcome.merged) void note(mergeText(outcome.merged));
           void note(
             outcome.keptCopy
               ? `Synced; the earlier copy is kept as backups/${outcome.keptCopy}.`
@@ -250,20 +280,16 @@ export function DriveSyncProvider({
           return;
         case 'unchanged':
           setLastSyncedAt(outcome.at);
-          setState({ kind: 'synced', at: outcome.at, uploaded: false });
+          setState({ kind: 'synced', at: outcome.at, uploaded: false, merged: outcome.merged });
+          if (outcome.merged) void note(mergeText(outcome.merged));
           return;
         case 'empty':
           setState({ kind: 'idle' });
           return;
         case 'offer-restore':
-        case 'conflict':
           setState({ kind: 'idle' });
           pick(outcome);
-          void note(
-            outcome.kind === 'conflict'
-              ? 'Drive’s logbook was changed elsewhere; waiting for a choice.'
-              : 'Drive has a logbook and this device is empty; offered to restore it.',
-          );
+          void note('Drive has a logbook and this device is empty; offered to restore it.');
       }
     },
     [note, pick],
@@ -283,7 +309,12 @@ export function DriveSyncProvider({
     busy.current = true;
     setState({ kind: 'syncing' });
     try {
-      settle(await syncWithDrive(store, drive(), { now: deps.now }));
+      settle(
+        await syncWithDrive(store, drive(), {
+          now: deps.now,
+          airports: () => loadAirports().catch(() => undefined),
+        }),
+      );
     } catch (error) {
       failed(error, 'Sync');
     } finally {
@@ -419,16 +450,6 @@ export function DriveSyncProvider({
       setState({ kind: 'restored', outcome });
       void note('Restored this device from Drive.');
       return outcome;
-    },
-    async keepThisDevice() {
-      setState({ kind: 'syncing' });
-      try {
-        const outcome = await replaceDriveCopy(store, drive(), { now: deps.now });
-        pick(undefined);
-        settle(outcome);
-      } catch (error) {
-        failed(error, 'Uploading this device’s logbook');
-      }
     },
     clearRecord() {
       recordRef.current = [];

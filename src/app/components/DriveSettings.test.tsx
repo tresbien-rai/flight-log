@@ -152,32 +152,20 @@ describe('Google Drive in settings', () => {
     expect([...drive.files.keys()].filter((k) => k.includes('logbook-'))).toEqual([]);
   });
 
-  it('pauses on a conflict, and keeps this device’s when asked, saving Drive’s first', async () => {
+  it('merges with a logbook another device put on Drive, and says what it did', async () => {
     const user = userEvent.setup();
     const drive = await driveWithSample();
-    mount(await withLogbook(), {}, drive);
+    const store = await withLogbook();
+    mount(store, {}, drive);
     await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
-    const panel = await screen.findByRole('alertdialog', {
-      name: 'The logbook on Google Drive was changed elsewhere.',
-    });
-    expect(remoteSources(drive)).toEqual(['logten.txt', 'foreflight.csv']);
-    await user.click(
-      within(panel).getByRole('button', { name: 'Keep this device’s, and upload it' }),
+    const merged = await screen.findByText('Merged with another device');
+    expect(merged.parentElement).toHaveTextContent(
+      /^Merged with another device.*Merged with Drive: brought in/,
     );
-    expect(
-      await screen.findByText(/^Synced at .*kept as backups\/logbook-2026-11-28-0800\.json/),
-    ).toBeVisible();
-    expect(remoteSources(drive)).toEqual(['logten.txt']);
-  });
-
-  it('can leave a conflict for later without touching Drive', async () => {
-    const user = userEvent.setup();
-    const drive = await driveWithSample();
-    mount(await withLogbook(), {}, drive);
-    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
-    await user.click(await screen.findByRole('button', { name: 'Decide later' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(remoteSources(drive)).toEqual(['logten.txt', 'foreflight.csv']);
+    // Drive's foreflight export came to this device, and the merge went back to Drive.
+    expect((await store.listBooks()).map((b) => b.book)).toContain('foreflight');
+    expect(remoteSources(drive)).toContain('foreflight.csv');
   });
 
   it('signs out when Google says the sign-in lapsed', async () => {

@@ -3,23 +3,23 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9 done (the small additions: sync in the header, errors after an import or a build). Next: merging two devices, then milestone 10.
+Last updated: merging two devices done (DESIGN §3.3, "Merging with another device"). Next: milestone 10, export to the apps.
 
 ## State
 
-| Milestone                   | Status                              |
-| --------------------------- | ----------------------------------- |
-| 0 Scaffold                  | done                                |
-| 1 Core model + importers    | done                                |
-| 2 Matching + diff           | done                                |
-| 3 Validation engine         | done                                |
-| 4 App shell + local storage | done, deployed                      |
-| 5 Audit UI                  | done                                |
-| 6 Aircraft management       | done                                |
-| 7 Experience report         | done                                |
-| 8 Drive sync + backups      | done (merge of two devices after 9) |
-| 9 Manual entry              | done                                |
-| 10 Export to the apps       | not started (see DESIGN §11)        |
+| Milestone                   | Status                               |
+| --------------------------- | ------------------------------------ |
+| 0 Scaffold                  | done                                 |
+| 1 Core model + importers    | done                                 |
+| 2 Matching + diff           | done                                 |
+| 3 Validation engine         | done                                 |
+| 4 App shell + local storage | done, deployed                       |
+| 5 Audit UI                  | done                                 |
+| 6 Aircraft management       | done                                 |
+| 7 Experience report         | done                                 |
+| 8 Drive sync + backups      | done (two-device merge done after 9) |
+| 9 Manual entry              | done                                 |
+| 10 Export to the apps       | not started (see DESIGN §11)         |
 
 - **Branch:** `main` exists and is what Railway deploys. Work happens on a branch and reaches
   `main` by pull request, merged by the agent once CI passes (see CLAUDE.md). If a session's
@@ -269,8 +269,8 @@ A new table or profile document must be added to the backup (`BackupContents`, `
 was proved on the pilot's iPad on 2026-11-29 in a browser tab: Google's window ("Sign in with
 Google") signed in and a test write worked. Not yet tried from the home-screen icon. While signed in the app uploads the backup file
 as `Flight Log/logbook.json` after changes, every ten minutes and on return to the app, keeping
-dated copies in `Flight Log/backups/`, and stops to ask rather than overwrite a `logbook.json`
-it has not seen. Code: `src/core/backup/sync.ts` (pure plan), `src/storage/drive.ts` (Drive
+dated copies in `Flight Log/backups/`, and never overwrites a `logbook.json`
+it has not seen; when another device has written, it merges the two and uploads the merge. Code: `src/core/backup/sync.ts` (pure plan), `src/storage/drive.ts` (Drive
 calls, in-memory fake), `src/storage/driveSync.ts`, `src/app/sync/DriveSyncProvider.tsx`,
 `src/app/components/DriveSettings.tsx`, `src/app/lib/googleSignIn.ts` and `googleRedirect.ts`.
 
@@ -288,13 +288,14 @@ the page.
 
 Known gaps:
 
-- Not tried on the iPad: the conflict and restore-from-Drive paths, and sync from the
+- Not tried on the iPad: the merge and restore-from-Drive paths, and sync from the
   home-screen app over several days (the token lasts an hour, so the pilot signs in again each
   session).
-- Two devices: conflicts are detected, not merged. Merge (DESIGN §3.3) after milestone 9.
-  Entries have `createdAt` / `updatedAt` / `deletedAt` and decisions have `decidedAt`;
-  aircraft edits and profile documents have no timestamp and need one each, or whole-document
-  "newest wins".
+- Two devices: merged three ways against the last synced copy (`drive.base`). The first merge
+  after upgrading has no base, so it keeps everything from both sides and a deletion made on one
+  device comes back. Profile documents, settings and aircraft edits carry no timestamp: when both
+  devices changed the same one, this device's is kept. Each merge upload keeps a dated copy in
+  `backups/`.
 - The `drive.trialLog` setting from the sign-in trial is left on the device, unused.
 
 ## Milestone 9: manual entry, the plan
@@ -380,8 +381,10 @@ header (`SyncStatus`), linking to Settings; after an import, and under My logboo
 screen, the number of entries with errors and **Show them** (`ErrorCount`), which opens the
 logbook with the new **With errors** filter.
 
-**Next, after milestone 9:** merging two devices (DESIGN §3.3; see Known gaps under Drive for
-the timestamps it needs), then milestone 10, export to the apps.
+**After milestone 9:** merging two devices — **done**; DESIGN §3.3 "Merging with another
+device", `src/core/backup/merge.ts`, `mergeWithDrive` in `src/storage/driveSync.ts`.
+
+**Next:** milestone 10, export to the apps.
 
 **Not in milestone 9:** digital signatures (DESIGN §12.3), SkedPlus schedule import (§12.2),
 phones and merging two devices. Recorded for when other pilots use the app (DESIGN §5, "Later"):
