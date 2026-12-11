@@ -158,7 +158,7 @@ describe('planSync', () => {
   it('never overwrites a logbook it has not seen', () => {
     const local = sample();
     expect(planSync({ local, remote: REMOTE, backupNames: none, memory: {} })).toEqual({
-      action: 'conflict',
+      action: 'merge',
     });
     expect(
       planSync({
@@ -167,7 +167,7 @@ describe('planSync', () => {
         backupNames: none,
         memory: syncedAs(local),
       }),
-    ).toEqual({ action: 'conflict' });
+    ).toEqual({ action: 'merge' });
   });
 });
 

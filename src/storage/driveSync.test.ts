@@ -5,13 +5,7 @@ import { parseBackup } from '@core/backup';
 import { FlightLogDb } from './db';
 import { createDexieStore } from './dexieStore';
 import { createMemoryDrive } from './drive';
-import {
-  loadSyncMemory,
-  readDriveCopy,
-  replaceDriveCopy,
-  restoreFromDrive,
-  syncWithDrive,
-} from './driveSync';
+import { loadSyncMemory, readDriveCopy, restoreFromDrive, syncWithDrive } from './driveSync';
 import { importFile } from './importFile';
 
 let counter = 0;
@@ -109,36 +103,111 @@ describe('syncWithDrive', () => {
     );
   });
 
-  it('does not overwrite a logbook another device wrote, and offers it to an empty device', async () => {
-    const now = clock();
-    const drive = createMemoryDrive(now);
-    const first = await deviceWithLogten(now);
-    await syncWithDrive(first, drive, { now });
-
-    const empty = freshStore();
-    expect((await syncWithDrive(empty, drive, { now })).kind).toBe('offer-restore');
-
-    const other = freshStore();
-    await importFile(other, foreflight, { now });
-    expect((await syncWithDrive(other, drive, { now })).kind).toBe('conflict');
-    const still = parseBackup([...drive.files.values()][0]!.text);
-    expect(still.ok && still.backup.sources.map((s) => s.source)).toEqual(['logten']);
-  });
-
-  it('replaces Drive’s copy when the pilot keeps this device’s data, keeping the old one', async () => {
+  it('offers Drive’s logbook to an empty device', async () => {
     const now = clock();
     const drive = createMemoryDrive(now);
     await syncWithDrive(await deviceWithLogten(now), drive, { now });
+    expect((await syncWithDrive(freshStore(), drive, { now })).kind).toBe('offer-restore');
+  });
+
+  it('merges a device that never synced with Drive’s logbook, keeping both', async () => {
+    const now = clock();
+    const drive = createMemoryDrive(now);
+    await syncWithDrive(await deviceWithLogten(now), drive, { now });
+
     const other = freshStore();
     await importFile(other, foreflight, { now });
-    const outcome = await replaceDriveCopy(other, drive, { now });
+    const outcome = await syncWithDrive(other, drive, { now, airports: async () => undefined });
     expect(outcome).toMatchObject({
       kind: 'uploaded',
       keptCopy: expect.stringMatching(/-\d{4}\.json$/),
+      merged: { fromRemote: 1, fromLocal: 1, conflicts: [] },
     });
+    expect((await other.listBooks()).map((b) => b.book).sort()).toEqual(['foreflight', 'logten']);
     const copy = await readDriveCopy(drive);
-    expect(copy?.backup.sources.map((s) => s.source)).toEqual(['foreflight']);
+    expect(copy?.backup.sources.map((s) => s.source)).toEqual(['logten', 'foreflight']);
     expect((await syncWithDrive(other, drive, { now })).kind).toBe('unchanged');
+  });
+
+  it('carries additions and deletions between two devices both ways', async () => {
+    const now = clock();
+    const drive = createMemoryDrive(now);
+    const ipad = await deviceWithLogten(now);
+    await syncWithDrive(ipad, drive, { now });
+    const laptop = freshStore();
+    await restoreFromDrive(laptop, (await readDriveCopy(drive))!, { now });
+
+    const one = { kind: 'bulk', pattern: 'rounding', choice: 'a', decidedAt: now() } as const;
+    await ipad.putDecisions([one]);
+    expect((await syncWithDrive(ipad, drive, { now })).kind).toBe('uploaded');
+
+    const two = {
+      kind: 'bulk',
+      pattern: 'real',
+      field: 'tail',
+      choice: 'b',
+      decidedAt: now(),
+    } as const;
+    await laptop.putDecisions([two]);
+    await laptop.saveProfileDoc('pilot', {
+      name: 'Pat Example',
+      certificates: [],
+      medical: { class: '' },
+    });
+    const merged = await syncWithDrive(laptop, drive, { now });
+    expect(merged).toMatchObject({ kind: 'uploaded', merged: { fromRemote: 1, conflicts: [] } });
+    expect(await laptop.listDecisions()).toHaveLength(2);
+
+    // Back on the iPad: Drive already holds the merge, so only the iPad changes.
+    const back = await syncWithDrive(ipad, drive, { now });
+    expect(back).toMatchObject({ kind: 'unchanged', merged: { fromRemote: 2, fromLocal: 0 } });
+    expect(await ipad.listDecisions()).toHaveLength(2);
+    expect(await ipad.loadProfileDoc('pilot')).toMatchObject({ name: 'Pat Example' });
+
+    // A decision removed on the iPad is removed on the laptop too.
+    await ipad.removeDecisions(['bulk:rounding:*']);
+    await syncWithDrive(ipad, drive, { now });
+    await syncWithDrive(laptop, drive, { now });
+    expect((await laptop.listDecisions()).map((d) => d.kind === 'bulk' && d.pattern)).toEqual([
+      'real',
+    ]);
+  });
+
+  it('merges again when another device writes to Drive while it works', async () => {
+    const now = clock();
+    const drive = createMemoryDrive(now);
+    const ipad = await deviceWithLogten(now);
+    await syncWithDrive(ipad, drive, { now });
+    const laptop = freshStore();
+    await restoreFromDrive(laptop, (await readDriveCopy(drive))!, { now });
+    await laptop.putDecisions([
+      { kind: 'bulk', pattern: 'rounding', choice: 'a', decidedAt: now() },
+    ]);
+    await syncWithDrive(laptop, drive, { now });
+
+    // The iPad starts a merge; as it reads Drive, the laptop writes once more.
+    await ipad.putDecisions([
+      { kind: 'bulk', pattern: 'real', field: 'tail', choice: 'b', decidedAt: now() },
+    ]);
+    let raced = false;
+    const racing = {
+      ...drive,
+      readFile: async (id: string) => {
+        const text = await drive.readFile(id);
+        if (!raced) {
+          raced = true;
+          await laptop.putDecisions([
+            { kind: 'bulk', pattern: 'missing-a', choice: 'b', decidedAt: now() },
+          ]);
+          await syncWithDrive(laptop, drive, { now });
+        }
+        return text;
+      },
+    };
+    const outcome = await syncWithDrive(ipad, racing, { now });
+    expect(outcome.kind).toBe('uploaded');
+    expect(await ipad.listDecisions()).toHaveLength(3);
+    expect((await readDriveCopy(drive))?.backup.decisions).toHaveLength(3);
   });
 
   it('restores a new device from Drive, which then counts as synced', async () => {

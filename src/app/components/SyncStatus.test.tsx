@@ -37,7 +37,7 @@ describe('syncSummary', () => {
       syncSummary({
         state: { kind: 'idle' },
         lastSyncedAt: undefined,
-        choice: { kind: 'conflict', remoteModified: earlier },
+        choice: { kind: 'offer-restore', remoteModified: earlier },
       }),
     ).toMatchObject({ text: 'Sync waiting', tone: 'warning' });
     expect(

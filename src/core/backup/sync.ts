@@ -1,10 +1,10 @@
 /**
  * Deciding what one sync with Google Drive should do. Pure. See docs/DESIGN.md §3.3.
  *
- * Drive holds one `logbook.json` (the backup file) and dated copies in `backups/`. Until
- * two-device merge exists (after milestone 9), a sync either uploads this device's backup over
- * `logbook.json` or does nothing; it never overwrites a `logbook.json` it has not seen, so a
- * second device, or a restored device with older data, cannot silently replace newer work.
+ * Drive holds one `logbook.json` (the backup file) and dated copies in `backups/`. A sync
+ * uploads this device's backup over `logbook.json`, or does nothing; it never overwrites a
+ * `logbook.json` it has not seen. When Drive's copy changed since this device last synced (a
+ * second device), the two are merged first (`mergeBackups`).
  */
 import type { Backup } from './types';
 
@@ -47,9 +47,9 @@ export type SyncPlan =
   | { action: 'offer-restore' }
   /**
    * Drive's logbook changed since this device last synced (another device, or a restore on
-   * this one), and this device has data too. The pilot chooses which to keep.
+   * this one), and this device has data too: merge the two, then write the result to both.
    */
-  | { action: 'conflict' };
+  | { action: 'merge' };
 
 export const REMOTE_FILE = 'logbook.json';
 export const BACKUP_FOLDER = 'backups';
@@ -68,9 +68,20 @@ function hash(text: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
-/** The same for the same data, whenever the backup was made. */
+/** JSON with object keys sorted, so the same data always gives the same text. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v !== null && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : v,
+  );
+}
+
+/** The same for the same data, whenever the backup was made and in whatever key order. */
 export function backupFingerprint(backup: Backup): string {
-  return hash(JSON.stringify({ ...backup, createdAt: '' }));
+  return hash(canonicalJson({ ...backup, createdAt: '' }));
 }
 
 export function backupShape(backup: Backup): BackupShape {
@@ -120,7 +131,7 @@ export function bulkBackupName(modifiedTime: string): string {
  */
 export function planSync({ local, remote, backupNames, memory }: SyncInput): SyncPlan {
   if (remote && remote.modifiedTime !== memory.remoteModified) {
-    return isEmptyBackup(local) ? { action: 'offer-restore' } : { action: 'conflict' };
+    return isEmptyBackup(local) ? { action: 'offer-restore' } : { action: 'merge' };
   }
   if (remote && backupFingerprint(local) === memory.fingerprint) return { action: 'nothing' };
   if (!remote) {

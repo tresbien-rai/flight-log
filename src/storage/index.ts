@@ -14,11 +14,12 @@ export type { DriveApi, DriveFile } from './drive';
 export {
   loadSyncMemory,
   readDriveCopy,
-  replaceDriveCopy,
+  mergeWithDrive,
   restoreFromDrive,
+  SYNC_BASE_SETTING,
   SYNC_MEMORY_SETTING,
   syncWithDrive,
 } from './driveSync';
-export type { SyncOutcome } from './driveSync';
+export type { MergeReport, SyncDeps, SyncOutcome } from './driveSync';
 export { deleteEntry, isImported, readMainBook, restoreEntry, saveEntry } from './entries';
 export type { SaveOutcome } from './entries';

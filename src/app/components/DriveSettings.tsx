@@ -5,7 +5,7 @@ import { BOOK_LABELS } from '../lib/books';
 import { formatImportedAt } from '../lib/format';
 import { isStandalone } from '../lib/googleSignIn';
 import { useStore } from '../store/StoreProvider';
-import { useDriveSync, type DriveChoice } from '../sync/DriveSyncProvider';
+import { mergeText, useDriveSync, type DriveChoice } from '../sync/DriveSyncProvider';
 import { SummaryList } from './BackupSettings';
 
 type Copy = { backup: Backup; modifiedTime: string };
@@ -70,23 +70,15 @@ function ChoicePanel({
   }
 
   const title =
-    choice.kind === 'conflict'
-      ? 'The logbook on Google Drive was changed elsewhere.'
-      : choice.kind === 'offer-restore'
-        ? 'Google Drive has a logbook. Put it on this device?'
-        : 'Restore this device from Google Drive?';
+    choice.kind === 'offer-restore'
+      ? 'Google Drive has a logbook. Put it on this device?'
+      : 'Restore this device from Google Drive?';
 
   return (
     <div className="outcome outcome--warn" role="alertdialog" aria-labelledby="drive-choice-title">
       <p id="drive-choice-title" className="outcome-title">
         {title}
       </p>
-      {choice.kind === 'conflict' ? (
-        <p>
-          Syncing is paused so neither copy is lost. This happens when another device synced, or
-          after a restore. Choose which to keep; the other is not merged.
-        </p>
-      ) : null}
       {loaded.status === 'loading' ? <p className="muted">Reading the logbook on Drive…</p> : null}
       {loaded.status === 'error' ? <p role="alert">{loaded.message}</p> : null}
       {loaded.status === 'ready' && !loaded.copy ? (
@@ -114,30 +106,15 @@ function ChoicePanel({
               : 'Replace this device with Drive’s'}
           </button>
         ) : null}
-        {choice.kind === 'conflict' ? (
-          <button
-            type="button"
-            className="btn"
-            disabled={phase.name === 'working'}
-            onClick={() => void sync.keepThisDevice()}
-          >
-            Keep this device’s, and upload it
-          </button>
-        ) : null}
         <button
           type="button"
           className="btn"
           disabled={phase.name === 'working'}
           onClick={sync.dismissChoice}
         >
-          {choice.kind === 'conflict' ? 'Decide later' : 'Not now'}
+          Not now
         </button>
       </div>
-      {choice.kind === 'conflict' ? (
-        <p className="muted">
-          Keeping this device’s saves Drive’s present copy in the backups folder first.
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -242,6 +219,12 @@ export function DriveSettings({ onRestored }: { onRestored: (backup: Backup) => 
           <div className="outcome" role="status">
             <p className="outcome-title">Syncing with Google Drive…</p>
             <progress className="progress" aria-label="Sync progress" />
+          </div>
+        ) : null}
+        {state.kind === 'synced' && state.merged ? (
+          <div className="outcome outcome--ok" role="status">
+            <p className="outcome-title">Merged with another device</p>
+            <p>{mergeText(state.merged)}</p>
           </div>
         ) : null}
         {state.kind === 'synced' && state.uploaded ? (
