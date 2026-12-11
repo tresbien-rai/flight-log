@@ -2,6 +2,7 @@ import { useRef, useState, type DragEvent } from 'react';
 import { useNavigate } from 'react-router';
 import type { ConversionNote, ImportIssue } from '@core/importers';
 import { detectSource, importFile, loadAirports, type BookInfo, type BookId } from '@storage/index';
+import { ErrorCount } from '../components/ErrorCount';
 import { IssueSummary } from '../components/IssueSummary';
 import { BOOK_LABELS } from '../lib/books';
 import { readFileText } from '../lib/files';
@@ -245,6 +246,13 @@ export function ImportRoute() {
                 title="Conversion notes"
                 emptyText="No conversion notes."
                 items={phase.info.notes.map(toItem)}
+              />
+              <ErrorCount
+                bookId={phase.book}
+                onShow={() => {
+                  selectBook(phase.book);
+                  void navigate({ pathname: '/', search: '?errors=1' });
+                }}
               />
               <div className="actions">
                 <button

@@ -19,6 +19,8 @@ export interface FilterState {
   dateFrom: string;
   dateTo: string;
   withFindings: boolean;
+  /** Only entries with an error; narrower than `withFindings`. */
+  withErrors: boolean;
   /** Flagged by the pilot or marked with an event, any of these. */
   marks: MarkFilter[];
   /**
@@ -42,6 +44,7 @@ export const DEFAULT_FILTER: FilterState = {
   dateFrom: '',
   dateTo: '',
   withFindings: false,
+  withErrors: false,
   marks: [],
   fromReport: false,
   order: 'newest',
@@ -68,6 +71,7 @@ export function parseFilterState(params: URLSearchParams): FilterState {
     dateFrom: date('from'),
     dateTo: date('to'),
     withFindings: params.get('findings') === '1',
+    withErrors: params.get('errors') === '1',
     marks: pick(params.getAll('mark'), MARK_KEYS),
     fromReport: params.get('report') === '1',
     order: params.get('order') === 'oldest' ? 'oldest' : 'newest',
@@ -85,6 +89,7 @@ export function serializeFilterState(state: FilterState): URLSearchParams {
   if (state.dateFrom !== '') params.set('from', state.dateFrom);
   if (state.dateTo !== '') params.set('to', state.dateTo);
   if (state.withFindings) params.set('findings', '1');
+  if (state.withErrors) params.set('errors', '1');
   for (const m of state.marks) params.append('mark', m);
   if (state.fromReport) params.set('report', '1');
   if (state.order === 'oldest') params.set('order', 'oldest');
@@ -92,8 +97,8 @@ export function serializeFilterState(state: FilterState): URLSearchParams {
 }
 
 /**
- * How many separate filters are on (text, rule, kind, type, aircraft, dates, findings, marks,
- * report).
+ * How many separate filters are on (text, rule, kind, type, aircraft, dates, findings, errors,
+ * marks, report).
  */
 export function countActiveFilters(state: FilterState): number {
   return [
@@ -104,6 +109,7 @@ export function countActiveFilters(state: FilterState): number {
     state.aircraftIds.length > 0,
     state.dateFrom !== '' || state.dateTo !== '',
     state.withFindings,
+    state.withErrors,
     state.marks.length > 0,
     state.fromReport,
   ].filter(Boolean).length;
@@ -125,7 +131,10 @@ const RULE_VALUES: Record<RuleKey, OperatingRule[]> = {
   other: ['135', 'other'],
 };
 
-/** The core filter for this state. `onlyFlagged` is applied with the set of flagged ids. */
+/**
+ * The core filter for this state. `onlyFlagged` is applied with the set of flagged ids: the
+ * entries with errors when `withErrors` is on, else those with any finding.
+ */
 export function toEntryFilter(state: FilterState): EntryFilter {
   return {
     text: state.text,
@@ -135,7 +144,7 @@ export function toEntryFilter(state: FilterState): EntryFilter {
     kinds: state.kinds,
     typeIds: state.typeIds,
     aircraftIds: state.aircraftIds,
-    onlyFlagged: state.withFindings,
+    onlyFlagged: state.withFindings || state.withErrors,
     marks: state.marks,
   };
 }

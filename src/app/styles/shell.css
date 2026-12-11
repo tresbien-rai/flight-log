@@ -269,3 +269,35 @@
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 8px 24px;
 }
+
+/* The Drive sync state, beside New entry. */
+.sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch);
+  color: var(--muted);
+  font-size: var(--fs-s);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sync-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.sync-status--ok .sync-status-dot {
+  background: var(--accent);
+}
+
+.sync-status--warning {
+  color: var(--warning);
+}
+
+.sync-status--error {
+  color: var(--error);
+  font-weight: 600;
+}

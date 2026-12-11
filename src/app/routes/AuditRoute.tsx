@@ -262,6 +262,10 @@ function AuditScreen({ audit }: { audit: Audit }) {
       shell.selectBook('main');
       void navigate('/');
     },
+    showErrors: () => {
+      shell.selectBook('main');
+      void navigate({ pathname: '/', search: '?errors=1' });
+    },
   };
 
   const undecidedOrphans = audit.resolution.orphans.filter((o) => o.action === 'undecided');

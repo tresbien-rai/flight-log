@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: milestone 9, step 9h done (passenger count, the flag and event marks). Next: the small additions, then milestone 9 is done.
+Last updated: milestone 9 done (the small additions: sync in the header, errors after an import or a build). Next: merging two devices, then milestone 10.
 
 ## State
 
@@ -18,7 +18,7 @@ Last updated: milestone 9, step 9h done (passenger count, the flag and event mar
 | 6 Aircraft management       | done                                |
 | 7 Experience report         | done                                |
 | 8 Drive sync + backups      | done (merge of two devices after 9) |
-| 9 Manual entry              | in progress: 9a–9h done             |
+| 9 Manual entry              | done                                |
 | 10 Export to the apps       | not started (see DESIGN §11)        |
 
 - **Branch:** `main` exists and is what Railway deploys. Work happens on a branch and reaches
@@ -291,8 +291,6 @@ Known gaps:
 - Not tried on the iPad: the conflict and restore-from-Drive paths, and sync from the
   home-screen app over several days (the token lasts an hour, so the pilot signs in again each
   session).
-- No sign of sync state outside Settings. A small indicator in the header would help once
-  manual entry makes changes routine.
 - Two devices: conflicts are detected, not merged. Merge (DESIGN §3.3) after milestone 9.
   Entries have `createdAt` / `updatedAt` / `deletedAt` and decisions have `decidedAt`;
   aircraft edits and profile documents have no timestamp and need one each, or whole-document
@@ -377,10 +375,13 @@ entry fields; a Marks filter on the logbook and a match in search; report column
 the importers' values move out of `custom` as the logbook is built, ForeFlight's own event
 columns included.
 
-**Small additions** — **next**: a sync indicator in the header; a nudge after an import (and
-after "Build my logbook") that counts the entries with validation errors and opens the logbook on
-them. Today the import screen lists only file issues and conversion notes, and errors show only
-as ledger markers and under "With findings", which has no errors-only setting.
+**Small additions** — **done**; DESIGN §5 "the small additions". The Drive sync state in the
+header (`SyncStatus`), linking to Settings; after an import, and under My logbook on the Audit
+screen, the number of entries with errors and **Show them** (`ErrorCount`), which opens the
+logbook with the new **With errors** filter.
+
+**Next, after milestone 9:** merging two devices (DESIGN §3.3; see Known gaps under Drive for
+the timestamps it needs), then milestone 10, export to the apps.
 
 **Not in milestone 9:** digital signatures (DESIGN §12.3), SkedPlus schedule import (§12.2),
 phones and merging two devices. Recorded for when other pilots use the app (DESIGN §5, "Later"):

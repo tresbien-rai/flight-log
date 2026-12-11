@@ -371,6 +371,46 @@ describe('audit screen', () => {
     expect(await screen.findByRole('combobox', { name: 'Book' })).toHaveValue('main');
   });
 
+  it('counts the entries of my logbook with errors, and opens it on them', async () => {
+    const user = userEvent.setup();
+    const store = await auditStore();
+    renderApp(store, '/audit');
+    await user.click(await screen.findByRole('button', { name: 'Build my logbook' }));
+    expect(await screen.findByText('The checks found no errors.')).toBeInTheDocument();
+
+    // A typed flight with more night than flight time.
+    const exported = (await store.loadBook('main'))!.entries[0]!;
+    await store.putInBook(
+      'main',
+      {
+        entries: [
+          {
+            ...exported,
+            id: 'm-bad',
+            date: '2020-01-01',
+            source: { kind: 'manual' },
+            durations: { ...exported.durations, night: exported.durations.total + 60 },
+          },
+        ],
+      },
+      '2026-01-01T00:00:00Z',
+    );
+    expect(await screen.findByText('The checks found errors in 1 entry.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show it' }));
+    expect(await screen.findByRole('button', { name: 'With errors' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await vi.waitFor(() =>
+      expect(
+        screen
+          .getAllByRole('row')
+          .filter((r) => r.id.startsWith('row-'))
+          .map((r) => r.id),
+      ).toEqual(['row-m-bad']),
+    );
+  });
+
   it('shows a flight as a full-screen sheet on a narrow screen, with the overview above the list', async () => {
     window.__wide = false;
     try {

@@ -251,6 +251,14 @@ export function FilterBar({
         >
           With findings
         </button>
+        <button
+          type="button"
+          className="btn btn-toggle btn-findings"
+          aria-pressed={filter.withErrors}
+          onClick={() => update({ withErrors: !filter.withErrors })}
+        >
+          With errors
+        </button>
 
         {filter.aircraftIds.length > 0 ? (
           <button

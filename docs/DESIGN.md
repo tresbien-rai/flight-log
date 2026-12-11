@@ -536,6 +536,12 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **Reports:** built-in columns **Pax** (passengers carried, added up) and **Flag** (flagged flights, counted), off by default; a saved layout's `custom:passengerCount` and `custom:flag` are read as these. The pilot's custom field list is now empty, until fully custom fields arrive.
 - **Not yet:** currency from the marks (below, "Later"), and ForeFlight's `NVG Proficiency (FAA)`, which this pilot does not use.
 
+**As built (milestone 9, the small additions).**
+
+- **Sync in the header.** Beside **New entry**, a short line says how Drive sync stands, and links to Settings: **Synced 14:05** (a date when it was not today), **Syncing…**, **Not syncing** (signed out: the sign-in lasts an hour, so this is what the pilot sees most after a break), **Sync waiting** (a choice is waiting in Settings) or **Sync failed**, with the reason as its tooltip. It is not shown in a build without Google sign-in.
+- **Errors after an import or a build.** The import result, and My logbook on the Audit screen, say how many entries the checks find errors in, or that they find none, with **Show them**: the logbook opens on that book with **With errors** on.
+- **With errors** is a logbook filter of its own (`errors=1` in the URL), beside **With findings**, which keeps warnings and notes too.
+
 **Later, for when the app is used by others** (recorded 2026-12-06, not scheduled):
 
 - **Training progressions.** Ground and flight training sessions tied to a progression towards a certificate or rating, as part of a larger **Career** section (which today holds employment).
@@ -774,7 +780,7 @@ interface DraftEntry {
 
 ## 11. Build order
 
-Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9, manual entry, is under way (9a–9g built, §5; the step plan is in `docs/HANDOFF.md`); merging two devices follows it.
+Milestones 0 to 7 are done: the import screen and logbook ledger (§11.1), the audit (§7.2–§7.4), aircraft management (§4.3) and the experience report (§8.3). Milestone 8 is done: the backup file, restore, and Drive sync (§3.3). Milestone 9 is done: manual entry with the five profiles, editing, the importer's flight-number conversion and parallel logging, the built-in fields and the small additions (§5; the step plan is in `docs/HANDOFF.md`). Merging two devices (§3.3) comes next.
 
 | #     | Milestone                                                                                                    | What exists at the end                                                                            |
 | ----- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |

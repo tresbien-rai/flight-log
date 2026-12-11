@@ -139,3 +139,17 @@
   padding: 8px 0 0 12px;
   border-left: 3px solid var(--error);
 }
+
+/* After an import, and under My logbook on the Audit screen. */
+.error-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-left: 12px;
+  border-left: 3px solid var(--error);
+}
+
+.error-count p {
+  margin: 0;
+}

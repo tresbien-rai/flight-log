@@ -13,6 +13,7 @@ import { useMediaQuery, WIDE_QUERY } from '../hooks/useMediaQuery';
 import { BOOK_LABELS } from '../lib/books';
 import { hasForm } from '../lib/entryForm';
 import { isFiltered, toEntryFilter } from '../lib/filterState';
+import { entriesWithErrors } from '../lib/findings';
 import { buildLedgerItems, pageTotals } from '../lib/ledger';
 import { useStore } from '../store/StoreProvider';
 import { useShell } from './shellContext';
@@ -126,7 +127,10 @@ function LogbookView({ logbook, bookId }: { logbook: Logbook; bookId: BookId }) 
   const gridRef = useRef<HTMLDivElement | null>(null);
 
   const entryById = useMemo(() => new Map(logbook.entries.map((e) => [e.id, e])), [logbook]);
-  const flagged = useMemo(() => new Set(findings.keys()), [findings]);
+  const flagged = useMemo(
+    () => (filter.withErrors ? entriesWithErrors(findings) : new Set(findings.keys())),
+    [findings, filter.withErrors],
+  );
   const filtered = useMemo(
     () =>
       filterEntries(
@@ -232,7 +236,7 @@ function LogbookView({ logbook, bookId }: { logbook: Logbook; bookId: BookId }) 
   };
   const filteredOn = isFiltered(filter);
   const sheet = !wide;
-  const waitingForFindings = filter.withFindings && analysis.checking;
+  const waitingForFindings = (filter.withFindings || filter.withErrors) && analysis.checking;
 
   return (
     <div className="logbook">

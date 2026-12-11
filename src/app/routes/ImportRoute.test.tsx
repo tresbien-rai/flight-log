@@ -50,6 +50,13 @@ describe('Import screen', () => {
     expect(screen.getByRole('combobox', { name: 'Book' })).toHaveValue('foreflight');
   });
 
+  it('says when the checks find no errors in the imported entries', async () => {
+    const user = userEvent.setup();
+    renderApp(createMemoryStore(), '/import');
+    await user.upload(chooser(), file(logtenSample, 'lt.txt'));
+    expect(await screen.findByText('The checks found no errors.')).toBeVisible();
+  });
+
   it('explains a file that is not a logbook export and changes nothing', async () => {
     const user = userEvent.setup();
     const store = createMemoryStore();
