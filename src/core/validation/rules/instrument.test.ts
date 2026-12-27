@@ -9,7 +9,7 @@ describe('approach-without-instrument', () => {
     const f = run(approachWithoutInstrument, makeEntry({ approaches: [approach, approach] }));
     expect(f).toHaveLength(1);
     expect(f[0]!.severity).toBe('note');
-    expect(f[0]!.message).toBe('2 approaches logged but instrument time is 0.0.');
+    expect(f[0]!.message).toBe('2 approaches logged but no instrument time.');
   });
   it('is silent with actual or simulated instrument time (boundary: one minute)', () => {
     expect(

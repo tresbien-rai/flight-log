@@ -35,6 +35,24 @@ describe('resolveClock', () => {
     });
   });
 
+  it('names a time typed before the one it follows, instead of reading it as the next day', () => {
+    const errorsOf = (inputs: Parameters<typeof resolveClock>[1]) =>
+      resolveClock('2026-12-26', inputs, 'utc', { from: SLC, to: LAX }).errors;
+    expect(errorsOf({ out: '2014', off: '2003', on: '2122', in: '2128' })).toEqual({
+      off: 'Off is earlier than Out. Check both times.',
+    });
+    expect(errorsOf({ out: '2014', off: '2130', on: '2122', in: '2128' })).toEqual({
+      on: 'On is earlier than Off. Check both times.',
+    });
+    expect(errorsOf({ out: '2014', in: '2003' })).toEqual({
+      in: 'In is earlier than Out. Check both times.',
+    });
+    // Across midnight, a long ground delay and an ultra-long flight are all possible.
+    expect(errorsOf({ out: '2350', off: '0005', on: '0640', in: '0650' })).toEqual({});
+    expect(errorsOf({ out: '1400', off: '1900', on: '2030', in: '2040' })).toEqual({});
+    expect(errorsOf({ out: '0000', off: '0020', on: '1850', in: '1900' })).toEqual({});
+  });
+
   it('carries over midnight without a date', () => {
     const { clock } = resolveClock('2026-06-30', { out: '2350', in: '0105' }, 'utc', { from: SLC });
     expect(clock).toEqual({ out: '2026-06-30T23:50Z', in: '2026-07-01T01:05Z' });

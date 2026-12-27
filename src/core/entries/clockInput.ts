@@ -13,6 +13,7 @@ import {
   instantAtLocal,
   localDateOf,
   localMinutesOf,
+  minutesBetween,
   resolveUtcClock,
   utcMinutesOf,
 } from '../time';
@@ -47,12 +48,25 @@ export interface ClockZones {
   to?: string;
 }
 
+const CLOCK_NAMES: Record<ClockKey, string> = { out: 'Out', off: 'Off', on: 'On', in: 'In' };
+
+/**
+ * The longest a leg can plausibly take from one time to a later one, in minutes. A time typed
+ * a little before the one it should follow would otherwise be read as nearly a day later.
+ * Taxiing out or in takes hours at the very worst; the longest scheduled flights are under 19.
+ */
+const TAXI_LIMIT = 12 * 60;
+const FLIGHT_LIMIT = 20 * 60;
+const limitBetween = (a: ClockKey, b: ClockKey) =>
+  (a === 'out' && b === 'off') || (a === 'on' && b === 'in') ? TAXI_LIMIT : FLIGHT_LIMIT;
+
 const zoneFor = (key: ClockKey, zones: ClockZones) =>
   key === 'out' || key === 'off' ? zones.from : (zones.to ?? zones.from);
 
 /**
- * The instants the typed times stand for. `errors` names times that could not be read, or
- * that are local without a known airport to say which zone.
+ * The instants the typed times stand for. `errors` names times that could not be read, that are
+ * local without a known airport to say which zone, or that are out of order: a leg may cross
+ * midnight, but a time that would then be most of a day after the one before is a mistake.
  */
 export function resolveClock(
   date: string,
@@ -63,6 +77,7 @@ export function resolveClock(
   const clock: Clock = {};
   const errors: Partial<Record<ClockKey, string>> = {};
   let previous: string | undefined;
+  let previousKey: ClockKey | undefined;
   for (const key of CLOCK_KEYS) {
     const minutes = parseClockText(inputs[key] ?? '');
     if (minutes === undefined) continue;
@@ -85,8 +100,17 @@ export function resolveClock(
         ? instantAfter(previous, minutes)
         : resolveUtcClock(date, minutes, zones.from);
     }
+    if (
+      previous &&
+      previousKey &&
+      minutesBetween(previous, instant) > limitBetween(previousKey, key)
+    ) {
+      errors[key] =
+        `${CLOCK_NAMES[key]} is earlier than ${CLOCK_NAMES[previousKey]}. Check both times.`;
+    }
     clock[key] = instant;
     previous = instant;
+    previousKey = key;
   }
   return { clock, errors };
 }

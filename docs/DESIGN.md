@@ -543,6 +543,17 @@ The entry form is not one form. A **profile** decides which fields are shown, wh
 - **Errors after an import or a build.** The import result, and My logbook on the Audit screen, say how many entries the checks find errors in, or that they find none, with **Show them**: the logbook opens on that book with **With errors** on.
 - **With errors** is a logbook filter of its own (`errors=1` in the URL), beside **With findings**, which keeps warnings and notes too.
 
+**As built (after milestone 9): nothing typed is lost, and a wrong leg is not saved** (2026-12-27, from a review of the form). This replaces what 9d, 9e and 9f3 say about unsaved entries, the PF tick and the list above Save.
+
+- **What is kept** (`src/app/lib/entryDrafts.ts`): a form is kept only once something is typed in it, so an untouched one never comes back with an old date. `entry.draft` holds the form on screen, the forms typed in and left for another kind of entry (`others`), and the leg a Next leg or Return trip started from (`origin`). It is written 400 ms after a change, and at once when the form or the app is left. Older copies are still read.
+- **Switching kind** sets aside what was typed; switching back returns it, and the form says so meanwhile. This holds while editing too, so going back to an entry's own profile gives the entry with the changes made there, not the entry as stored. Saving one kind keeps the others.
+- **Next leg and Return trip** come back after a reload. If another entry is unfinished, the pilot chooses between finishing and discarding it; it is never overwritten silently.
+- **Unsaved edits** are kept per entry (`entry.editDraft`, by entry id).
+- **An airline leg needs an arrival airport and PF or PM** (`Profile.legComplete`). PF is a choice of **Pilot flying** or **Pilot monitoring** with neither chosen at first. A return to the departure airport is logged by typing it again. An imported leg stored without either can still be edited without supplying it (`DraftContext.stored`). GA flights without an arrival airport remain local flights.
+- **Times out of order** are an error. A clock time earlier than the one before means the next day, but where that makes a taxi of over 12 hours or a flight of over 20 (`resolveClock`), it is a mistake: "Off is earlier than Out. Check both times."
+- **Beside Save:** what is not filled in yet is one line ("Still needed: …", `DraftProblem.needs`), and only mistakes are listed in red. A half-typed time or tail is not a mistake until the field is left. Warnings and notes take one line, opened by tapping it, so the bar does not cover the fields.
+- **Findings give durations as H:MM** everywhere, so two times said to differ never read the same.
+
 **Later, for when the app is used by others** (recorded 2026-12-06, not scheduled):
 
 - **Training progressions.** Ground and flight training sessions tied to a progression towards a certificate or rating, as part of a larger **Career** section (which today holds employment).

@@ -2,8 +2,11 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyAircraftEdits } from '@core/aircraft';
+import { airlineDirectory, type EmploymentPeriod } from '@core/airlines';
+import { newDraft } from '@core/entries';
 import { makeAirframe, makeEntry, makeLogbook, makeType } from '@core/validation/testing';
 import { readMainBook } from '@storage/index';
+import { formFromDraft } from '../lib/entryForm';
 import { createMemoryStore } from '../test/memoryStore';
 import { renderApp } from '../test/render';
 
@@ -78,7 +81,7 @@ async function typeLeg(user: ReturnType<typeof userEvent.setup>) {
   await user.type(within(times).getByLabelText('Off'), '0042');
   await user.type(within(times).getByLabelText('On'), '0208');
   await user.type(within(times).getByLabelText('In'), '0215');
-  await user.click(within(section('Flying')).getByRole('checkbox', { name: 'I was pilot flying' }));
+  await user.click(within(section('Flying')).getByRole('radio', { name: 'Pilot flying' }));
 }
 
 describe('the airline entry form', () => {
@@ -178,8 +181,9 @@ describe('the airline entry form', () => {
     }
     await user.type(within(section('Time logged')).getByLabelText('SIC'), '1:45');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: /Warning .*PIC/ }));
     const worth = screen.getByRole('list', { name: 'Worth a look' });
-    expect(within(worth).getByText('PIC and SIC not overlapping')).toBeInTheDocument();
+    expect(within(worth).getByText(/plus SIC \(1:45\)/)).toBeInTheDocument();
   });
 
   it('starts the next leg and the return trip from the one just saved', async () => {
@@ -207,9 +211,13 @@ describe('the airline entry form', () => {
     renderApp(await storeWithFleet(), '/log/new');
     const save = await screen.findByRole('button', { name: 'Save' });
     expect(save).toBeDisabled();
-    const list = screen.getByRole('list', { name: 'Before saving' });
-    expect(within(list).getByText('The aircraft is missing.')).toBeInTheDocument();
-    expect(within(list).getByText('The departure airport is missing.')).toBeInTheDocument();
+    // Nothing is wrong yet, only not filled in: no list of mistakes.
+    expect(screen.queryByRole('list', { name: 'Before saving' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Still needed: aircraft, departure airport, arrival airport, Out and In times, PF or PM',
+      ),
+    ).toBeInTheDocument();
     await user.type(within(section('Times')).getByLabelText('Out'), '2599');
     expect(within(section('Times')).getByText(/four digits/)).toBeInTheDocument();
   });
@@ -239,7 +247,7 @@ describe('the airline entry form', () => {
     const first = renderApp(store, '/log/new');
     await user.type(await screen.findByLabelText('Flight number'), '5123');
     await waitFor(() =>
-      expect(store.settings.get('entry.draft')).toMatchObject({ flightNumber: '5123' }),
+      expect(store.settings.get('entry.draft')).toMatchObject({ state: { flightNumber: '5123' } }),
     );
     first.unmount();
     renderApp(store, '/log/new');
@@ -247,6 +255,137 @@ describe('the airline entry form', () => {
     expect(screen.getByLabelText('Flight number')).toHaveValue('5123');
     await user.click(screen.getByRole('button', { name: 'Start over' }));
     expect(screen.getByLabelText('Flight number')).toHaveValue('');
+  });
+
+  it('gives back what was typed when another kind of entry is tapped by mistake', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithFleet();
+    const first = renderApp(store, '/log/new');
+    await typeLeg(user);
+    await user.click(screen.getByRole('radio', { name: 'GA' }));
+    expect(within(section('Flight')).getByLabelText('From')).toHaveValue('');
+    expect(screen.getByText(/typed under Airline leg is kept/)).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Airline leg' }));
+    expect(within(section('Flight')).getByLabelText('From')).toHaveValue('slc');
+    expect(within(section('Times')).getByLabelText('In')).toHaveValue('0215');
+
+    // Closing the app on the blank GA form brings back the leg, not the blank form.
+    await user.click(screen.getByRole('radio', { name: 'GA' }));
+    first.unmount();
+    renderApp(store, '/log/new');
+    expect(await screen.findByText(/Your unsaved entry is back/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Flight number')).toHaveValue('5123');
+  });
+
+  it('keeps nothing of a form nobody typed in, nor one an older version kept', async () => {
+    const store = await storeWithFleet();
+    const first = renderApp(store, '/log/new');
+    await screen.findByRole('heading', { name: 'New airline leg' });
+    first.unmount();
+    await waitFor(() => expect(store.settings.get('entry.draft')).toBeNull());
+
+    const old = {
+      ...formFromDraft(
+        newDraft('airline', '2026-01-02', JOB as EmploymentPeriod),
+        { employment: [JOB as EmploymentPeriod], airlines: airlineDirectory() },
+        { clockMode: 'utc' },
+      ),
+      pilotFlying: false,
+    };
+    await store.setSetting('entry.draft', old);
+    renderApp(store, '/log/new');
+    expect(await screen.findByLabelText(/Date/)).not.toHaveValue('2026-01-02');
+    expect(screen.queryByText(/unsaved entry is back/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the last thing typed when the form is left at once', async () => {
+    const user = userEvent.setup();
+    const store = await storeWithFleet();
+    const view = renderApp(store, '/log/new');
+    await user.type(await screen.findByLabelText('Flight number'), '77');
+    view.unmount();
+    expect(store.settings.get('entry.draft')).toMatchObject({ state: { flightNumber: '77' } });
+  });
+
+  describe('Next leg', () => {
+    async function storeWithLeg() {
+      const store = await storeWithFleet();
+      await store.putInBook(
+        'main',
+        {
+          entries: [
+            makeEntry({ id: 'm1', rule: '121', from: 'KSLC', to: 'KLAX', airframeId: 'af:N700SK' }),
+          ],
+        },
+        '2026-01-01T00:00:00Z',
+      );
+      return store;
+    }
+
+    it('comes back after the page is reloaded', async () => {
+      const user = userEvent.setup();
+      const store = await storeWithLeg();
+      const first = renderApp(store, '/log/new?after=m1&as=next');
+      await user.type(await screen.findByLabelText('To'), 'KSLC');
+      first.unmount();
+      renderApp(store, '/log/new?after=m1&as=next');
+      expect(await screen.findByLabelText('To')).toHaveValue('KSLC');
+      await user.click(screen.getByRole('button', { name: 'Start over' }));
+      expect(screen.getByLabelText('To')).toHaveValue('');
+      expect(screen.getByLabelText('From')).toHaveValue('KLAX');
+    });
+
+    it('asks before it takes the place of an unfinished entry', async () => {
+      const user = userEvent.setup();
+      const store = await storeWithLeg();
+      const first = renderApp(store, '/log/new');
+      await user.type(await screen.findByLabelText('Flight number'), '5999');
+      first.unmount();
+
+      const second = renderApp(store, '/log/new?after=m1&as=next');
+      expect(
+        await screen.findByRole('heading', { name: 'You have an unfinished entry' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Airline leg · .* · 5999/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Finish it' }));
+      expect(await screen.findByLabelText('Flight number')).toHaveValue('5999');
+      second.unmount();
+
+      renderApp(store, '/log/new?after=m1&as=next');
+      await user.click(await screen.findByRole('button', { name: /Discard it and start/ }));
+      expect(await screen.findByLabelText('From')).toHaveValue('KLAX');
+      await waitFor(() => expect(store.settings.get('entry.draft')).toBeNull());
+    });
+  });
+
+  it('does not save a leg without its arrival airport, or without PF or PM', async () => {
+    const user = userEvent.setup();
+    renderApp(await storeWithFleet(), '/log/new');
+    await typeLeg(user);
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeEnabled();
+    const to = within(section('Flight')).getByLabelText('To');
+    await user.clear(to);
+    expect(save).toBeDisabled();
+    expect(screen.getByText('Still needed: arrival airport')).toBeInTheDocument();
+    await user.type(to, 'lax');
+    await user.click(screen.getByRole('radio', { name: 'Pilot monitoring' }));
+    expect(save).toBeEnabled();
+    expect(screen.getByText(/No takeoffs or landings \(pilot monitoring\)/)).toBeInTheDocument();
+  });
+
+  it('names a time typed out of order, once it is typed, and does not save it', async () => {
+    const user = userEvent.setup();
+    renderApp(await storeWithFleet(), '/log/new');
+    await typeLeg(user);
+    const off = within(section('Times')).getByLabelText('Off');
+    await user.clear(off);
+    await user.type(off, '002');
+    expect(screen.queryByText(/earlier than|four digits/)).not.toBeInTheDocument();
+    await user.type(off, '1');
+    expect(within(section('Times')).getByText(/Off is earlier than Out/)).toBeInTheDocument();
+    expect(screen.queryByText(/Block/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
   it('is offered from an entry in My logbook as Next leg', async () => {
@@ -349,6 +488,47 @@ describe('editing an entry', () => {
     const edits = await store.loadEntryEdits();
     expect(Object.keys(edits)).toEqual(['imp-1']);
     expect(edits['imp-1']?.changes).toEqual({ remarks: 'Gusty at LAX' });
+  });
+
+  it('keeps unsaved changes to each entry, and nothing of one only looked at', async () => {
+    const user = userEvent.setup();
+    const other = {
+      ...typedLeg,
+      id: 'm-2',
+      date: '2026-07-02',
+      out: '2026-07-03T00:30Z',
+      off: '2026-07-03T00:42Z',
+      on: '2026-07-03T02:08Z',
+      in: '2026-07-03T02:15Z',
+    };
+    const store = await storeWith(typedLeg, other);
+    const remarks = () => screen.findByRole('textbox', { name: 'Remarks' });
+    const first = renderApp(store, '/log/m-1/edit');
+    await user.type(await remarks(), ' one');
+    first.unmount();
+    const second = renderApp(store, '/log/m-2/edit');
+    await remarks();
+    second.unmount();
+    expect(Object.keys(store.settings.get('entry.editDraft') as object)).toEqual(['m-1']);
+    const third = renderApp(store, '/log/m-2/edit');
+    await user.type(await remarks(), ' two');
+    third.unmount();
+
+    const fourth = renderApp(store, '/log/m-1/edit');
+    expect(await remarks()).toHaveValue('Smooth one');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    fourth.unmount();
+    expect(Object.keys(store.settings.get('entry.editDraft') as object)).toEqual(['m-2']);
+  });
+
+  it('gives back changes made before trying another kind of flight', async () => {
+    const user = userEvent.setup();
+    renderApp(await storeWith(typedLeg), '/log/m-1/edit');
+    await user.type(await screen.findByRole('textbox', { name: 'Remarks' }), ' one');
+    await user.click(screen.getByRole('radio', { name: 'GA' }));
+    expect(screen.getByRole('textbox', { name: 'Remarks' })).toHaveValue('Smooth');
+    await user.click(screen.getByRole('radio', { name: 'Airline leg' }));
+    expect(screen.getByRole('textbox', { name: 'Remarks' })).toHaveValue('Smooth one');
   });
 
   it('offers the block time for a typed total that disagrees with it', async () => {
@@ -486,9 +666,7 @@ describe('the simulator form', () => {
     await user.type(within(session).getByLabelText('Session length'), '1.2');
     expect(within(session).getByText(/added to your simulators when you save/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    expect(
-      screen.getByText('Redbird MX2 is new: choose its level.', { selector: 'li' }),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Still needed: level of Redbird MX2')).toBeInTheDocument();
     await user.selectOptions(within(session).getByLabelText('Level'), 'AATD');
     await user.selectOptions(within(session).getByLabelText('Type it represents'), 'CRJ-700');
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -800,10 +978,11 @@ describe('the GA form', () => {
     await user.click(screen.getByRole('radio', { name: 'GA' }));
     expect(screen.queryByRole('region', { name: 'Instruction given' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
+    // The level ticked before is still there.
     await user.click(screen.getByRole('radio', { name: 'Instruction' }));
-    await user.click(
+    expect(
       within(section('Instruction given')).getByRole('checkbox', { name: 'Instrument' }),
-    );
+    ).toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Changes saved')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back to the entry' })).toBeInTheDocument();

@@ -197,9 +197,49 @@ describe('finishDraft for an airline leg', () => {
     ]);
   });
 
+  it('needs an arrival airport and PF or PM on an airline leg', () => {
+    const result = finishDraft(slcLax({ to: undefined, pilotFlying: undefined }), ctx);
+    expect(!result.ok && result.problems.map((p) => [p.field, p.needs])).toEqual([
+      ['to', 'arrival airport'],
+      ['pilotFlying', 'PF or PM'],
+    ]);
+    // A GA flight without one is a local flight.
+    const local = newDraft('ga', '2026-06-30');
+    local.fields = { ...local.fields, from: 'KSLC', airframeId: 'a1', durations: { total: 60 } };
+    expect(finishDraft(local, ctx).ok).toBe(true);
+  });
+
+  it('does not ask an edit for what the stored leg never had', () => {
+    const bare = slcLax({ to: undefined, pilotFlying: undefined });
+    const stored = {
+      ...finished(finishDraft(slcLax(), ctx)).entry,
+      to: undefined,
+      pilotFlying: undefined,
+    };
+    expect(finishDraft(bare, { ...ctx, stored }).ok).toBe(true);
+    // Clearing one that was stored is another matter.
+    const whole = finished(finishDraft(slcLax(), ctx)).entry;
+    expect(finishDraft(bare, { ...ctx, stored: whole }).ok).toBe(false);
+  });
+
+  it('asks for the times that would give the total, by name', () => {
+    const needs = (o: EntryDraft['fields']) => {
+      const result = finishDraft(slcLax({ off: undefined, on: undefined, ...o }), ctx);
+      return result.ok ? [] : result.problems.flatMap((p) => p.needs ?? []);
+    };
+    expect(needs({ in: undefined })).toEqual(['In time']);
+    expect(needs({ out: undefined })).toEqual(['Out time']);
+    expect(needs({ out: undefined, in: undefined, pilotFlying: false })).toEqual([
+      'Out and In times',
+    ]);
+  });
+
   it('refuses a typed total that disagrees with the block times', () => {
     const result = finishDraft(slcLax({ durations: { total: 100 } }), ctx);
-    expect(!result.ok && result.problems[0]).toMatchObject({ field: 'total' });
+    expect(!result.ok && result.problems[0]).toMatchObject({
+      field: 'total',
+      message: 'The total (1:40) differs from the block times (1:47).',
+    });
   });
 
   it('keeps a total the entry says was typed, as an imported entry being edited does', () => {
@@ -284,7 +324,10 @@ describe('finishDraft for the other profiles', () => {
     const agrees = { ...draft, fields: { ...draft.fields, durations: { total: 78 } } };
     expect(finished(finishDraft(agrees, ctx)).entry.totalSource).toBe('hobbs');
     // An airline leg still takes its total from block times.
-    const airline = { ...draft, profile: 'airline' as const };
+    const airline = {
+      profile: 'airline' as const,
+      fields: { ...draft.fields, to: 'KSLC', pilotFlying: false },
+    };
     expect(finished(finishDraft(airline, ctx)).entry).toMatchObject({
       totalSource: 'block',
       durations: { total: 90 },

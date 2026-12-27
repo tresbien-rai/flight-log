@@ -19,7 +19,7 @@ import {
   type Landings,
 } from '../model';
 import { PROFILES, profileFor, type ProfileId } from '../profiles';
-import { localDateOf, minutesBetween } from '../time';
+import { formatHM, localDateOf, minutesBetween } from '../time';
 import {
   blockMinutes,
   hobbsMinutes,
@@ -43,6 +43,11 @@ export interface EntryDraft {
 export interface DraftProblem {
   field: string;
   message: string;
+  /**
+   * Set when something is simply not filled in yet, rather than wrong: what is needed, to
+   * list with others ("arrival airport").
+   */
+  needs?: string;
 }
 
 export type FinishedDraft =
@@ -62,6 +67,11 @@ export interface DraftContext {
   now: string;
   /** The id a new entry gets. Ignored when the draft already has one. */
   newId: string;
+  /**
+   * The entry as stored, when the draft edits one. An airline leg stored without an arrival
+   * airport or PF/PM (some imports) is not made to supply them.
+   */
+  stored?: Entry;
 }
 
 /** A blank draft for a kind of flying, with the employer's defaults on its date. */
@@ -124,6 +134,21 @@ export function draftFromEntry(entry: Entry): EntryDraft {
 }
 
 const CLOCK_ORDER = ['out', 'off', 'on', 'in'] as const;
+const CLOCK_NAMES = { out: 'Out', off: 'Off', on: 'On', in: 'In' } as const;
+
+const PART_NAMES = {
+  night: 'Night',
+  pic: 'PIC',
+  sic: 'SIC',
+  crossCountry: 'Cross-country',
+  actualInstrument: 'Actual instrument',
+} as const;
+
+const missing = (field: string, needs: string): DraftProblem => ({
+  field,
+  message: `Still needed: ${needs}.`,
+  needs,
+});
 
 /** Turns a draft into an entry, working out what it leaves out, or says what is missing. */
 export function finishDraft(draft: EntryDraft, ctx: DraftContext): FinishedDraft {
@@ -147,14 +172,14 @@ export function finishDraft(draft: EntryDraft, ctx: DraftContext): FinishedDraft
 
   // Clock times in order.
   const clock = { out: f.out, off: f.off, on: f.on, in: f.in };
-  let last: { key: string; at: string } | undefined;
+  let last: { name: string; at: string } | undefined;
   for (const key of CLOCK_ORDER) {
     const at = clock[key];
     if (!at) continue;
     if (last && minutesBetween(last.at, at) < 0) {
-      problems.push({ field: key, message: `${key} is before ${last.key}.` });
+      problems.push({ field: key, message: `${CLOCK_NAMES[key]} is before ${last.name}.` });
     }
-    last = { key, at };
+    last = { name: CLOCK_NAMES[key], at };
   }
 
   // The date: the local date at the departure airport when out and the airport are known.
@@ -165,20 +190,22 @@ export function finishDraft(draft: EntryDraft, ctx: DraftContext): FinishedDraft
     if (local !== date) derived.push('date');
     date = local;
   }
-  if (!date) problems.push({ field: 'date', message: 'The date is missing.' });
+  if (!date) problems.push(missing('date', 'date'));
 
   const rule = f.rule ?? profile.rule;
   if (isFlight && !rule)
     problems.push({ field: 'rule', message: 'The operating rule is missing.' });
 
   if (isFlight && !f.airframeId) {
-    problems.push({ field: 'airframeId', message: 'The aircraft is missing.' });
+    problems.push(missing('airframeId', 'aircraft'));
   }
   if (kind === 'simulator' && !f.deviceId) {
-    problems.push({ field: 'deviceId', message: 'The simulator is missing.' });
+    problems.push(missing('deviceId', 'simulator'));
   }
-  if (isFlight && !f.from)
-    problems.push({ field: 'from', message: 'The departure airport is missing.' });
+  if (isFlight && !f.from) problems.push(missing('from', 'departure airport'));
+  if (isFlight && profile.legComplete) {
+    if (!f.to && !(ctx.stored && !ctx.stored.to)) problems.push(missing('to', 'arrival airport'));
+  }
 
   // Durations: typed ones stay; the rest are worked out.
   const typed = f.durations ?? {};
@@ -205,7 +232,7 @@ export function finishDraft(draft: EntryDraft, ctx: DraftContext): FinishedDraft
     if (hobbs !== undefined && hobbs !== typed.total && f.totalSource !== 'typed') {
       problems.push({
         field: 'total',
-        message: `The total (${typed.total} min) differs from the hobbs readings (${hobbs} min).`,
+        message: `The total (${formatHM(typed.total)}) differs from the hobbs readings (${formatHM(hobbs)}).`,
       });
     }
     if (hobbs !== undefined && hobbs === typed.total && block !== typed.total) {
@@ -221,20 +248,28 @@ export function finishDraft(draft: EntryDraft, ctx: DraftContext): FinishedDraft
     ) {
       problems.push({
         field: 'total',
-        message: `The total (${typed.total} min) differs from the block times (${block} min).`,
+        message: `The total (${formatHM(typed.total)}) differs from the block times (${formatHM(block)}).`,
       });
     }
     if (block !== undefined && block === typed.total) totalSource = 'block';
   }
   if (!isFlight) durations.total = typed.total ?? 0;
   if (isFlight && durations.total <= 0) {
-    problems.push({ field: 'total', message: 'The total time is missing.' });
+    // Where the total comes from block times, those are what is missing.
+    if (profile.totalFrom === 'block' && typed.total === undefined && !(f.out && f.in)) {
+      const [field, needs] = f.out
+        ? ['in', 'In time']
+        : f.in
+          ? ['out', 'Out time']
+          : ['out', 'Out and In times'];
+      problems.push(missing(field!, needs!));
+    } else problems.push(missing('total', 'total time'));
   }
   if (kind === 'simulator' && durations.simulator <= 0) {
-    problems.push({ field: 'simulator', message: 'The session length is missing.' });
+    problems.push(missing('simulator', 'session length'));
   }
   if (kind === 'ground' && durations.groundTraining <= 0) {
-    problems.push({ field: 'groundTraining', message: 'The session length is missing.' });
+    problems.push(missing('groundTraining', 'session length'));
   }
 
   // A new draft gets the profile's seat in `newDraft`; an edited entry keeps what it had.
@@ -265,8 +300,17 @@ export function finishDraft(draft: EntryDraft, ctx: DraftContext): FinishedDraft
   }
   for (const field of ['night', 'pic', 'sic', 'crossCountry', 'actualInstrument'] as const) {
     if (isFlight && durations[field] > durations.total) {
-      problems.push({ field, message: `${field} is more than the total time.` });
+      problems.push({ field, message: `${PART_NAMES[field]} is more than the total time.` });
     }
+  }
+
+  if (
+    isFlight &&
+    profile.legComplete &&
+    f.pilotFlying === undefined &&
+    !(ctx.stored && ctx.stored.pilotFlying === undefined)
+  ) {
+    problems.push(missing('pilotFlying', 'PF or PM'));
   }
 
   // Takeoffs and landings: typed counts stay; a PF leg gets one of each.

@@ -1,4 +1,3 @@
-import { hours } from '../format';
 import type { EntryRule } from '../types';
 import { finding } from './helpers';
 
@@ -18,7 +17,7 @@ export const approachWithoutInstrument: EntryRule = {
         'note',
         [entry.id],
         ['approaches', 'durations.actualInstrument', 'durations.simulatedInstrument'],
-        `${n} approach${n === 1 ? '' : 'es'} logged but instrument time is ${hours(0)}.`,
+        `${n} approach${n === 1 ? '' : 'es'} logged but no instrument time.`,
       ),
     ];
   },
@@ -38,7 +37,7 @@ export const holdsWithoutInstrument: EntryRule = {
         'note',
         [entry.id],
         ['holds', 'durations.actualInstrument', 'durations.simulatedInstrument'],
-        `${entry.holds} hold${entry.holds === 1 ? '' : 's'} logged but instrument time is ${hours(0)}.`,
+        `${entry.holds} hold${entry.holds === 1 ? '' : 's'} logged but no instrument time.`,
       ),
     ];
   },

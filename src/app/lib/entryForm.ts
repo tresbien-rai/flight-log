@@ -221,7 +221,8 @@ export interface FormState {
   clockMode: ClockMode;
   times: ClockInputs;
   seat: Seat | '';
-  pilotFlying: boolean;
+  /** PF or PM; null until the pilot says. */
+  pilotFlying: boolean | null;
   /** Null: worked out from PF and the times. */
   landings: LandingCounts | null;
   approaches: ApproachRow[];
@@ -427,7 +428,11 @@ export function evaluateForm(
       }
     } else if (tail) {
       if (!state.typeId) {
-        problems.push({ field: 'typeId', message: `${tail} is new: choose its type.` });
+        problems.push({
+          field: 'typeId',
+          message: `${tail} is new: choose its type.`,
+          needs: `type of ${tail}`,
+        });
       } else {
         newFrame = newAirframe(tail, state.typeId);
         fields.airframeId = newFrame.id;
@@ -469,7 +474,9 @@ export function evaluateForm(
     }
 
     if (state.seat) fields.seat = state.seat;
-    if (profile.fields.pilotFlying !== 'hidden') fields.pilotFlying = state.pilotFlying;
+    if (profile.fields.pilotFlying !== 'hidden' && state.pilotFlying !== null) {
+      fields.pilotFlying = state.pilotFlying;
+    }
   } else if (kind === 'simulator') {
     // The training device: one the book knows, or a new one with its level.
     const name = state.device.trim();
@@ -477,7 +484,11 @@ export function evaluateForm(
     if (device) fields.deviceId = device.id;
     else if (name) {
       if (!state.deviceLevel) {
-        problems.push({ field: 'deviceLevel', message: `${name} is new: choose its level.` });
+        problems.push({
+          field: 'deviceLevel',
+          message: `${name} is new: choose its level.`,
+          needs: `level of ${name}`,
+        });
       } else {
         newDev = newDevice(name, state.deviceLevel, state.deviceType || undefined);
         fields.deviceId = newDev.id;
@@ -614,7 +625,12 @@ export function evaluateForm(
   }
 
   const draft: EntryDraft = { profile: state.profile, fields };
-  const finished = finishDraft(draft, { airports: ctx.airports, now: ids.now, newId: ids.newId });
+  const finished = finishDraft(draft, {
+    airports: ctx.airports,
+    now: ids.now,
+    newId: ids.newId,
+    ...(state.editing ? { stored: state.editing.entry } : {}),
+  });
   let unchanged = false;
   if (state.editing && finished.ok) {
     const { entry, loaded } = state.editing;
@@ -905,7 +921,7 @@ export function formFromEntry(
     clockMode: defaults.clockMode,
     times: isFlight ? clockInputsOf(entry, defaults.clockMode, { from: fromTz, to: toTz }) : {},
     seat: isFlight ? (entry.seat ?? '') : '',
-    pilotFlying: isFlight && entry.pilotFlying === true,
+    pilotFlying: (isFlight ? entry.pilotFlying : undefined) ?? null,
     landings: null,
     approaches:
       entry.kind === 'ground'
@@ -1087,7 +1103,7 @@ export function formFromDraft(
     clockMode: defaults.clockMode,
     times: {},
     seat: isFlight ? (f.seat ?? job?.seat ?? '') : '',
-    pilotFlying: false,
+    pilotFlying: null,
     landings: null,
     approaches: [],
     events: [],

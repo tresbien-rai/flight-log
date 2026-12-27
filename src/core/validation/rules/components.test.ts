@@ -17,7 +17,7 @@ describe('component-exceeds-total', () => {
     expect(found.every((f) => f.severity === 'error')).toBe(true);
     const night = found.find((f) => f.fields.includes('durations.night'))!;
     expect(night.entryIds).toEqual(['e1']);
-    expect(night.message).toBe('Night time (10.9) exceeds total time (1.9).');
+    expect(night.message).toBe('Night time (10:54) exceeds total time (1:54).');
   });
   it('allows equal to total (boundary)', () => {
     expect(
@@ -43,7 +43,9 @@ describe('component-exceeds-total', () => {
     });
     const found = run(componentExceedsTotal, bad);
     expect(found).toHaveLength(1);
-    expect(found[0]!.message).toBe('Simulated instrument time (1.5) exceeds simulator time (1.0).');
+    expect(found[0]!.message).toBe(
+      'Simulated instrument time (1:30) exceeds simulator time (1:00).',
+    );
   });
   it('ignores ground entries', () => {
     const e = makeEntry({ kind: 'ground', durations: { total: 0, night: 30, groundTraining: 60 } });
@@ -56,7 +58,7 @@ describe('pic-sic-overlap', () => {
     const f = run(picSicOverlap, makeEntry({ durations: { pic: 40, sic: 30 } }));
     expect(f).toHaveLength(1);
     expect(f[0]!.severity).toBe('warning');
-    expect(f[0]!.message).toContain('PIC (0.7) plus SIC (0.5)');
+    expect(f[0]!.message).toContain('PIC (0:40) plus SIC (0:30)');
   });
   it('is silent when they sum to exactly total, or only one is logged', () => {
     expect(run(picSicOverlap, makeEntry({ durations: { pic: 30, sic: 30 } }))).toEqual([]);

@@ -65,7 +65,7 @@ export const dualReceivedWithoutInstructor: EntryRule = {
 
 export const airlineIncomplete: EntryRule = {
   id: 'airline-incomplete',
-  title: 'Airline leg is complete',
+  title: 'Airline legs need a number, crew and seat',
   description: 'A Part 121 leg should have a flight number, crew and seat recorded.',
   scope: 'entry',
   check(entry) {
