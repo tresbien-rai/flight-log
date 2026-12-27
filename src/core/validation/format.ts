@@ -1,11 +1,14 @@
-import { formatDecimal } from '../time/duration';
+import { formatHM } from '../time/duration';
 import type { DurationField } from '../model';
 
-/** Minutes as decimal hours with one place, e.g. 96 -> "1.6". Tolerates odd input without throwing. */
+/**
+ * Minutes as H:MM, e.g. 96 -> "1:36", so that two times said to differ never read the same.
+ * Tolerates odd input without throwing.
+ */
 export function hours(minutes: number): string {
   if (!Number.isFinite(minutes)) return String(minutes);
   const m = Math.round(Math.abs(minutes));
-  return (minutes < 0 && m > 0 ? '-' : '') + formatDecimal(m);
+  return (minutes < 0 && m > 0 ? '-' : '') + formatHM(m);
 }
 
 /** Milliseconds since the epoch for an instant string, or undefined when absent or unparseable. */

@@ -12,7 +12,7 @@ describe('solo-inconsistent', () => {
     const f = run(soloInconsistent, makeEntry({ durations: { pic: 30, solo: 60 } }));
     expect(f).toHaveLength(1);
     expect(f[0]!.severity).toBe('error');
-    expect(f[0]!.message).toContain('solo (1.0) exceeds PIC (0.5)');
+    expect(f[0]!.message).toContain('solo (1:00) exceeds PIC (0:30)');
   });
   it('errors when dual received is also logged', () => {
     const f = run(soloInconsistent, makeEntry({ durations: { solo: 60, dualReceived: 10 } }));

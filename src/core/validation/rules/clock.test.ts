@@ -45,8 +45,8 @@ describe('total-vs-block', () => {
     const f = run(totalVsBlock, makeEntry({ ...base, durations: { total: 95 } }));
     expect(f).toHaveLength(1);
     expect(f[0]!.severity).toBe('error');
-    expect(f[0]!.message).toContain('Total time (1.6)');
-    expect(f[0]!.message).toContain('block time (1.5)');
+    expect(f[0]!.message).toContain('Total time (1:35)');
+    expect(f[0]!.message).toContain('block time (1:30)');
   });
   it('is silent on an exact match', () => {
     expect(run(totalVsBlock, makeEntry({ ...base, durations: { total: 90 } }))).toEqual([]);
@@ -91,7 +91,7 @@ describe('block-typed-mismatch', () => {
     expect(f).toHaveLength(1);
     expect(f[0]!.severity).toBe('warning');
     expect(f[0]!.message).toBe(
-      'Typed total (1.9) differs from block time (1.5) between 10:00Z and 11:30Z.',
+      'Typed total (1:54) differs from block time (1:30) between 10:00Z and 11:30Z.',
     );
   });
   it('allows exactly 3 minutes either way (boundary) and warns at 4', () => {

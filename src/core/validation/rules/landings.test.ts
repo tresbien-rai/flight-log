@@ -101,7 +101,7 @@ describe('too-many-landings', () => {
     );
     expect(f).toHaveLength(1);
     expect(f[0]!.severity).toBe('warning');
-    expect(f[0]!.message).toContain('16 landings in 1.0');
+    expect(f[0]!.message).toContain('16 landings in 1:00');
   });
   it('allows exactly total/4 (boundary) and up to 3 on short flights', () => {
     expect(

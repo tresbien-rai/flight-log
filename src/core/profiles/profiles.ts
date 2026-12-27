@@ -58,8 +58,13 @@ export interface Profile {
   followTotal: readonly FollowsTotal[];
   /** Night time worked out from times and airports. */
   deriveNight: boolean;
-  /** The PF tick sets one takeoff and one landing by day or night. */
+  /** PF sets one takeoff and one landing by day or night. */
   pilotFlyingSetsLandings: boolean;
+  /**
+   * A flight must name its arrival airport and say PF or PM. Elsewhere a flight without an
+   * arrival airport is a local one.
+   */
+  legComplete: boolean;
   /** The seat a new entry gets when the employer gives none. */
   seat?: Seat;
 }
@@ -100,6 +105,7 @@ export const PROFILES: Record<ProfileId, Profile> = {
     followTotal: ['seat', 'crossCountry'],
     deriveNight: true,
     pilotFlyingSetsLandings: true,
+    legComplete: true,
   },
   ga: {
     id: 'ga',
@@ -127,6 +133,7 @@ export const PROFILES: Record<ProfileId, Profile> = {
     followTotal: ['pic', 'crossCountry'],
     deriveNight: true,
     pilotFlyingSetsLandings: false,
+    legComplete: false,
     seat: 'PIC',
   },
   instruction: {
@@ -151,6 +158,7 @@ export const PROFILES: Record<ProfileId, Profile> = {
     followTotal: ['pic', 'dualGiven'],
     deriveNight: true,
     pilotFlyingSetsLandings: false,
+    legComplete: false,
     seat: 'PIC',
   },
   simulator: {
@@ -169,6 +177,7 @@ export const PROFILES: Record<ProfileId, Profile> = {
     followTotal: [],
     deriveNight: false,
     pilotFlyingSetsLandings: false,
+    legComplete: false,
   },
   ground: {
     id: 'ground',
@@ -179,6 +188,7 @@ export const PROFILES: Record<ProfileId, Profile> = {
     followTotal: [],
     deriveNight: false,
     pilotFlyingSetsLandings: false,
+    legComplete: false,
   },
 };
 

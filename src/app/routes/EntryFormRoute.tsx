@@ -43,11 +43,10 @@ import { FlightNumberText } from '../components/FlightNumberText';
 import { useAirlines, useEmployment } from '../hooks/useAirlines';
 import { useAirports } from '../hooks/useAirports';
 import { useBook } from '../hooks/useBook';
-import { bySeverity, ruleTitle, SEVERITY_SYMBOL, SEVERITY_WORD } from '../lib/findings';
+import { bySeverity, SEVERITY_SYMBOL, SEVERITY_WORD } from '../lib/findings';
 import { usePreference } from '../hooks/usePreference';
 import { useProfileDoc } from '../hooks/useProfileDoc';
 import {
-  completeForm,
   evaluateForm,
   formFromDraft,
   formFromEntry,
@@ -62,13 +61,26 @@ import {
   type LandingCounts,
   type TypedDuration,
 } from '../lib/entryForm';
+import {
+  isTouched,
+  leaveFor,
+  readKept,
+  readKeptEdits,
+  remaining,
+  sameOrigin,
+  toKeep,
+  withKeptEdit,
+  type DraftOrigin,
+  type KeptForm,
+  type OtherForms,
+} from '../lib/entryDrafts';
 import { longDate, plural } from '../lib/format';
 import { useStore } from '../store/StoreProvider';
 import { useShell } from './shellContext';
 
 /** The unsaved entry, kept so an app the iPad closed comes back with it. */
 const DRAFT_SETTING = 'entry.draft';
-/** Unsaved changes to an existing entry, apart from a new entry's draft: `{ id, state }`. */
+/** Unsaved changes to existing entries by id, apart from a new entry's draft. */
 const EDIT_DRAFT_SETTING = 'entry.editDraft';
 const isClockMode = (v: unknown): v is ClockMode => v === 'utc' || v === 'local';
 
@@ -150,7 +162,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function FieldError({ problems, field }: { problems: readonly DraftProblem[]; field: string }) {
-  const found = problems.filter((p) => p.field === field);
+  // What is not filled in yet is listed beside Save, not marked as a mistake.
+  const found = problems.filter((p) => p.field === field && p.needs === undefined);
   if (found.length === 0) return null;
   return (
     <p className="typed-error" id={`${field}-error`}>
@@ -227,11 +240,57 @@ function EntryForm({ editId }: { editId?: string }) {
   const editable = editing !== undefined && editing.deletedAt === undefined && hasForm(editing);
 
   const [state, setState] = useState<FormState>();
+  /** The form as it was opened; undefined for one brought back, which was typed in before. */
+  const [start, setStart] = useState<FormState>();
+  /** Forms typed in, then left for another kind of entry. */
+  const [others, setOthers] = useState<OtherForms>({});
+  const [origin, setOrigin] = useState<DraftOrigin>();
+  /** An unfinished entry in the way of the next leg asked for: the pilot decides. */
+  const [unfinished, setUnfinished] = useState<KeptForm>();
   const [restored, setRestored] = useState(false);
   const [phase, setPhase] = useState<Phase>({ name: 'editing' });
   const [confirmType, setConfirmType] = useState(false);
+  /** The field being typed in: what is wrong with a half-typed value is not said yet. */
+  const [active, setActive] = useState<string>();
+  const [showFindings, setShowFindings] = useState(false);
   const [ids] = useState(() => ({ newId: newEntryId(todayIso()) }));
   const started = useRef(false);
+  /** Unsaved changes to every entry being edited, as the store has them. */
+  const keptEdits = useRef<Record<string, KeptForm>>({});
+  /** Writes what has been typed since the last write. */
+  const pending = useRef<() => void>(undefined);
+
+  /** Shows a form, dropping whatever was on screen. */
+  const open = useCallback(
+    (next: FormState, how: { start?: FormState; others?: OtherForms; restored?: boolean }) => {
+      setConfirmType(false);
+      setState(next);
+      setStart(how.start);
+      setOthers(how.others ?? {});
+      setRestored(how.restored ?? false);
+    },
+    [],
+  );
+
+  /** The form a new entry starts with: from the leg before, or blank. */
+  const freshForm = useCallback(
+    (profile?: ProfileId, onDate?: string) => {
+      const previous = after ? logbook?.entries.find((e) => e.id === after) : undefined;
+      const date = onDate ?? previous?.date ?? todayIso();
+      const draft =
+        previous && profile === undefined
+          ? as === 'return'
+            ? returnTrip(previous)
+            : nextLeg(previous)
+          : newDraft(
+              profile ?? startingProfile(employment, date),
+              date,
+              employmentOn(employment, date),
+            );
+      return formFromDraft(draft, ctx, { clockMode });
+    },
+    [after, as, logbook, employment, ctx, clockMode],
+  );
 
   // Start once everything the form needs is loaded: a saved draft, an earlier leg, or blank.
   useEffect(() => {
@@ -239,60 +298,115 @@ function EntryForm({ editId }: { editId?: string }) {
     if (editId !== undefined) {
       if (!editing || !editable) return;
       started.current = true;
-      void store.getSetting<unknown>(EDIT_DRAFT_SETTING).then(
-        (saved) => {
-          const kept =
-            saved && typeof saved === 'object' && 'id' in saved && saved.id === editId
-              ? completeForm((saved as { id: string; state: FormState }).state)
-              : undefined;
-          // Kept changes stand only while the entry is as it was when they were made.
-          if (kept?.editing && JSON.stringify(kept.editing.entry) === JSON.stringify(editing)) {
-            setState(kept);
-            setRestored(true);
-          } else setState(formFromEntry(editing, ctx, { clockMode }));
-        },
-        () => setState(formFromEntry(editing, ctx, { clockMode })),
-      );
+      const asStored = () => {
+        const form = formFromEntry(editing, ctx, { clockMode });
+        open(form, { start: form });
+      };
+      void store.getSetting<unknown>(EDIT_DRAFT_SETTING).then((saved) => {
+        keptEdits.current = readKeptEdits(saved);
+        const kept = keptEdits.current[editId];
+        // Kept changes stand only while the entry is as it was when they were made.
+        if (
+          kept?.state.editing &&
+          JSON.stringify(kept.state.editing.entry) === JSON.stringify(editing)
+        ) {
+          open(kept.state, { others: kept.others, restored: true });
+        } else asStored();
+      }, asStored);
       return;
     }
     started.current = true;
-    const previous = after ? logbook?.entries.find((e) => e.id === after) : undefined;
-    void store.getSetting<unknown>(DRAFT_SETTING).then(
-      (saved) => {
-        if (!previous && saved && typeof saved === 'object' && 'profile' in saved) {
-          setState(completeForm(saved as FormState));
-          setRestored(true);
-          return;
-        }
-        const date = previous?.date ?? todayIso();
-        const draft = previous
-          ? as === 'return'
-            ? returnTrip(previous)
-            : nextLeg(previous)
-          : newDraft(startingProfile(employment, date), date, employmentOn(employment, date));
-        setState(formFromDraft(draft, ctx, { clockMode }));
-      },
-      () =>
-        setState(
-          formFromDraft(newDraft(startingProfile(employment, todayIso()), todayIso()), ctx, {
-            clockMode,
-          }),
-        ),
-    );
-  }, [loaded, after, as, logbook, employment, ctx, clockMode, store, editId, editing, editable]);
+    const from: DraftOrigin | undefined =
+      after && logbook?.entries.some((e) => e.id === after) ? { after, as } : undefined;
+    const fresh = () => {
+      const form = freshForm();
+      setOrigin(from);
+      open(form, { start: form });
+    };
+    void store.getSetting<unknown>(DRAFT_SETTING).then((saved) => {
+      const kept = readKept(saved);
+      // A form kept by an older version though nothing was typed in it.
+      const blank =
+        kept &&
+        !kept.origin &&
+        Object.keys(kept.others).length === 0 &&
+        !isTouched(
+          kept.state,
+          formFromDraft(
+            newDraft(
+              kept.state.profile,
+              kept.state.date,
+              employmentOn(employment, kept.state.date),
+            ),
+            ctx,
+            { clockMode: kept.state.clockMode },
+          ),
+        );
+      if (!kept || blank) fresh();
+      else if (from && !sameOrigin(from, kept.origin)) setUnfinished(kept);
+      else {
+        setOrigin(kept.origin);
+        open(kept.state, { others: kept.others, restored: true });
+      }
+    }, fresh);
+  }, [
+    loaded,
+    after,
+    as,
+    logbook,
+    employment,
+    ctx,
+    clockMode,
+    store,
+    editId,
+    editing,
+    editable,
+    open,
+    freshForm,
+  ]);
+
+  /** Whether the form on screen holds anything to lose. */
+  const touched =
+    state !== undefined &&
+    (isTouched(state, start) ||
+      (state.editing !== undefined && state.profile !== profileFor(state.editing.entry)));
 
   // Keep the unsaved entry, a moment after each change.
   useEffect(() => {
-    if (!state || phase.name === 'saved') return;
-    const timer = setTimeout(() => {
-      const kept =
-        editId === undefined
-          ? store.setSetting(DRAFT_SETTING, state)
-          : store.setSetting(EDIT_DRAFT_SETTING, { id: editId, state });
-      kept.catch(() => undefined);
-    }, 400);
+    if (!state || phase.name === 'saved' || phase.name === 'saving') {
+      pending.current = undefined;
+      return;
+    }
+    const kept = toKeep({ state, others, ...(origin ? { origin } : {}) }, touched);
+    const write = () => {
+      pending.current = undefined;
+      if (editId === undefined) {
+        store.setSetting(DRAFT_SETTING, kept).catch(() => undefined);
+      } else {
+        const edits = withKeptEdit(keptEdits.current, editId, touched ? kept : null);
+        keptEdits.current = edits ?? {};
+        store.setSetting(EDIT_DRAFT_SETTING, edits).catch(() => undefined);
+      }
+    };
+    pending.current = write;
+    const timer = setTimeout(write, 400);
     return () => clearTimeout(timer);
-  }, [state, phase.name, store, editId]);
+  }, [state, others, origin, touched, phase.name, store, editId]);
+
+  // Leaving the form or the app writes at once: the moment after the last change may not come.
+  useEffect(() => {
+    const flush = () => pending.current?.();
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, []);
 
   const update = useCallback((patch: Partial<FormState>) => {
     setState((s) => (s ? { ...s, ...patch } : s));
@@ -327,6 +441,56 @@ function EntryForm({ editId }: { editId?: string }) {
               }
             >
               {editing ? 'Back to the entry' : 'Open My logbook'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (unfinished) {
+    const u = unfinished.state;
+    const route = [u.from, u.to]
+      .filter((x) => x.trim())
+      .join('–')
+      .toUpperCase();
+    return (
+      <div className="screen">
+        <div className="screen-inner">
+          <h1 className="screen-title">You have an unfinished entry</h1>
+          <p>
+            {[
+              PROFILE_NAMES[u.profile]?.switch ?? PROFILES[u.profile].label,
+              longDate(u.date),
+              route,
+              u.flightNumber.trim(),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+          <p className="muted">
+            Finish it before starting the {as === 'return' ? 'return trip' : 'next one'}, or discard
+            it.
+          </p>
+          <div className="actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void navigate('/log/new')}
+            >
+              Finish it
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                const form = freshForm();
+                setOrigin(after ? { after, as } : undefined);
+                open(form, { start: form });
+                setUnfinished(undefined);
+              }}
+            >
+              {`Discard it and start the ${as === 'return' ? 'return trip' : 'next one'}`}
             </button>
           </div>
         </div>
@@ -380,11 +544,15 @@ function EntryForm({ editId }: { editId?: string }) {
   /**
    * An edited flight taken to another flight profile: its rule changes, and its dual given
    * (all of it on the instruction form, none elsewhere), and the form starts again from the
-   * entry. Back on the entry's own profile, the entry is as it was.
+   * entry. Going back to a profile gives its form as it was left.
    */
   const withProfile = (next: ProfileId) => {
-    if (!editing) return;
-    setConfirmType(false);
+    if (!editing || next === state.profile) return;
+    const left = leaveFor(next, state, isTouched(state, start), others);
+    if (left.back) {
+      open(left.back, { others: left.others });
+      return;
+    }
     let moved: Entry = editing;
     if (next !== profileFor(editing)) {
       const rule =
@@ -403,21 +571,28 @@ function EntryForm({ editId }: { editId?: string }) {
       if (next !== 'instruction') delete moved.instructionLevels;
     }
     const opened = formFromEntry(moved, ctx, { clockMode });
-    setState(
+    const form =
       moved === editing
         ? opened
-        : { ...opened, editing: { entry: editing, loaded: opened.editing!.loaded } },
-    );
+        : { ...opened, editing: { entry: editing, loaded: opened.editing!.loaded } };
+    open(form, { start: form, others: left.others });
   };
-  /** A new entry of another kind: the date stays, the rest starts afresh. */
+  /**
+   * A new entry of another kind: the date stays, the rest starts afresh, or as it was left if
+   * that kind was typed in before.
+   */
   const switchTo = (next: ProfileId) => {
-    setConfirmType(false);
-    setState(
-      formFromDraft(newDraft(next, state.date, employmentOn(employment, state.date)), ctx, {
-        clockMode,
-      }),
-    );
+    if (next === state.profile) return;
+    const left = leaveFor(next, state, touched, others);
+    if (left.back) open({ ...left.back, date: state.date }, { others: left.others });
+    else {
+      const form = freshForm(next, state.date);
+      open(form, { start: form, others: left.others });
+    }
   };
+  const leftNames = FORM_PROFILES.filter((p) => others[p] !== undefined).map(
+    (p) => PROFILE_NAMES[p]?.switch ?? PROFILES[p].label,
+  );
   const people = (logbook?.people ?? []).map((p) =>
     p.familyName !== undefined
       ? formatName({ given: p.givenName ?? '', family: p.familyName }, prefs.nameOrder)
@@ -426,7 +601,24 @@ function EntryForm({ editId }: { editId?: string }) {
   const needsConfirm = evaluation.typeChange !== undefined && !confirmType;
   // Until the airport table is in, airports would read as unknown: wait rather than mislead.
   const waitingForAirports = isFlight && airportsState.status === 'loading';
-  const shownProblems = waitingForAirports ? [] : problems;
+  const halfTyped = (field: string) =>
+    (field === active &&
+      CLOCK_KEYS.some((k) => k === field && (state.times[k] ?? '').replace(':', '').length < 4)) ||
+    (active === 'tail' && field === 'typeId') ||
+    (active === 'device' && field === 'deviceLevel');
+  const shownProblems = waitingForAirports ? [] : problems.filter((p) => !halfTyped(p.field));
+  const needs = [...new Set(shownProblems.flatMap((p) => p.needs ?? []))];
+  const mistakes = shownProblems.filter((p) => p.needs === undefined);
+  const typing = (field: string) => ({
+    onFocus: () => setActive(field),
+    onBlur: () => setActive((a) => (a === field ? undefined : a)),
+  });
+  /** The times are out of order or unreadable: a block time from them would mislead. */
+  const timesWrong = problems.some(
+    (p) => p.needs === undefined && CLOCK_KEYS.some((k) => k === p.field),
+  );
+  const findings = waitingForAirports ? [] : bySeverity(evaluation.findings);
+  const topFinding = findings[0];
   const canSave =
     phase.name !== 'saving' &&
     !waitingForAirports &&
@@ -473,6 +665,13 @@ function EntryForm({ editId }: { editId?: string }) {
     update({ landings: { ...base, ...patch } });
   };
 
+  async function dropKeptEdit(id: string) {
+    pending.current = undefined;
+    const edits = withKeptEdit(keptEdits.current, id, null);
+    keptEdits.current = edits ?? {};
+    await store.setSetting(EDIT_DRAFT_SETTING, edits);
+  }
+
   async function save() {
     if (!evaluation?.finished.ok) return;
     setPhase({ name: 'saving' });
@@ -505,7 +704,10 @@ function EntryForm({ editId }: { editId?: string }) {
         createdAt: evaluation.finished.entry.createdAt,
       };
       const outcome = await saveEntry(store, entry, now, evaluation.newPeople);
-      await store.setSetting(editId === undefined ? DRAFT_SETTING : EDIT_DRAFT_SETTING, null);
+      if (editId === undefined) {
+        // A form of another kind typed in and left is still there to finish.
+        await store.setSetting(DRAFT_SETTING, remaining(others) ?? null);
+      } else await dropKeptEdit(editId);
       selectBook('main');
       setPhase({ name: 'saved', entry, outcome });
     } catch (error) {
@@ -637,7 +839,7 @@ function EntryForm({ editId }: { editId?: string }) {
   }
 
   return (
-    <div className="screen">
+    <div className="screen entry-screen">
       <div className="screen-inner entry-form">
         <h1 className="screen-title">
           {editing
@@ -695,9 +897,8 @@ function EntryForm({ editId }: { editId?: string }) {
               type="button"
               className="btn btn-link"
               onClick={() => {
-                setRestored(false);
-                setConfirmType(false);
-                setState(formFromEntry(editing, ctx, { clockMode }));
+                const form = formFromEntry(editing, ctx, { clockMode });
+                open(form, { start: form });
               }}
             >
               Discard them
@@ -706,24 +907,23 @@ function EntryForm({ editId }: { editId?: string }) {
         ) : null}
         {restored && !editing ? (
           <p className="muted">
-            Your unsaved entry is back.{' '}
+            Your unsaved entry is back
+            {state.date && state.date !== todayIso() ? `, dated ${longDate(state.date)}` : ''}.{' '}
             <button
               type="button"
               className="btn btn-link"
               onClick={() => {
-                setRestored(false);
-                setConfirmType(false);
-                setState(
-                  formFromDraft(
-                    newDraft(state.profile, todayIso(), employmentOn(employment, todayIso())),
-                    ctx,
-                    { clockMode },
-                  ),
-                );
+                const form = after ? freshForm() : freshForm(state.profile, todayIso());
+                open(form, { start: form, others });
               }}
             >
               Start over
             </button>
+          </p>
+        ) : null}
+        {leftNames.length > 0 ? (
+          <p className="muted">
+            What you typed under {leftNames.join(' and ')} is kept: switch back to see it.
           </p>
         ) : null}
         {employment.length === 0 && state.profile === 'airline' ? (
@@ -800,6 +1000,7 @@ function EntryForm({ editId }: { editId?: string }) {
                     list="entry-tails"
                     autoCapitalize="characters"
                     autoComplete="off"
+                    {...typing('tail')}
                     value={state.tail}
                     onChange={(e) => {
                       setConfirmType(false);
@@ -834,7 +1035,11 @@ function EntryForm({ editId }: { editId?: string }) {
                       ))}
                     </select>
                   </label>
-                  <FieldError problems={shownProblems} field="typeId" />
+                  {evaluation.problems.some((p) => p.field === 'typeId') && !halfTyped('typeId') ? (
+                    <p className="muted entry-hint" id="typeId-error">
+                      {state.tail.trim().toUpperCase()} is new: choose its type.
+                    </p>
+                  ) : null}
                 </div>
               </div>
               {evaluation.newAirframe ? (
@@ -946,6 +1151,7 @@ function EntryForm({ editId }: { editId?: string }) {
                                 inputMode="numeric"
                                 autoComplete="off"
                                 maxLength={5}
+                                {...typing(key)}
                                 placeholder={state.clockMode === 'utc' ? 'hhmm Z' : 'hhmm'}
                                 value={state.times[key] ?? ''}
                                 onChange={(e) => setTime(key, e.target.value)}
@@ -959,7 +1165,7 @@ function EntryForm({ editId }: { editId?: string }) {
                         );
                       })}
                     </div>
-                    {preview && block !== undefined ? (
+                    {preview && block !== undefined && !timesWrong ? (
                       <p className="entry-hint">
                         Block {formatHM(block)}
                         {preview.date !== state.date
@@ -1036,33 +1242,43 @@ function EntryForm({ editId }: { editId?: string }) {
                     </div>
                   ) : null}
                   {shows('pilotFlying') ? (
-                    <label className="check">
-                      <input
-                        type="checkbox"
-                        checked={state.pilotFlying}
-                        onChange={(e) => update({ pilotFlying: e.target.checked, landings: null })}
-                      />
-                      <span>I was pilot flying</span>
-                    </label>
+                    <div className="segmented" role="radiogroup" aria-label="Your role">
+                      {([true, false] as const).map((pf) => (
+                        <label
+                          key={String(pf)}
+                          className={`segment${state.pilotFlying === pf ? ' is-on' : ''}`}
+                        >
+                          <input
+                            type="radio"
+                            name="pilot-flying"
+                            checked={state.pilotFlying === pf}
+                            onChange={() => update({ pilotFlying: pf, landings: null })}
+                          />
+                          {pf ? 'Pilot flying' : 'Pilot monitoring'}
+                        </label>
+                      ))}
+                    </div>
                   ) : null}
                 </div>
               ) : null}
               {state.landings === null && profile.pilotFlyingSetsLandings ? (
-                <p className="entry-hint">
-                  {preview
-                    ? totalLandings(preview.landings) +
-                        preview.dayTakeoffs +
-                        preview.nightTakeoffs ===
-                      0
-                      ? 'No takeoffs or landings (pilot monitoring).'
-                      : `${preview.nightTakeoffs ? 'Night' : 'Day'} takeoff and ${preview.landings.nightFullStop ? 'night' : 'day'} landing, worked out from the times.`
-                    : state.pilotFlying
-                      ? 'The takeoff and landing are worked out from the times and airports.'
-                      : ''}{' '}
-                  <button type="button" className="btn btn-link" onClick={() => setLandings({})}>
-                    Change
-                  </button>
-                </p>
+                !preview && state.pilotFlying === null ? null : (
+                  <p className="entry-hint">
+                    {preview
+                      ? totalLandings(preview.landings) +
+                          preview.dayTakeoffs +
+                          preview.nightTakeoffs ===
+                        0
+                        ? `No takeoffs or landings${state.pilotFlying === false ? ' (pilot monitoring)' : ''}.`
+                        : `${preview.nightTakeoffs ? 'Night' : 'Day'} takeoff and ${preview.landings.nightFullStop ? 'night' : 'day'} landing, worked out from the times.`
+                      : state.pilotFlying
+                        ? 'The takeoff and landing are worked out from the times and airports.'
+                        : 'No takeoffs or landings (pilot monitoring).'}{' '}
+                    <button type="button" className="btn btn-link" onClick={() => setLandings({})}>
+                      Change
+                    </button>
+                  </p>
+                )
               ) : (
                 <div className="entry-counts">
                   {(
@@ -1123,7 +1339,8 @@ function EntryForm({ editId }: { editId?: string }) {
                       className="input"
                       list="entry-devices"
                       autoComplete="off"
-                      aria-describedby="device-hint deviceId-error"
+                      aria-describedby="device-hint"
+                      {...typing('device')}
                       value={state.device}
                       onChange={(e) =>
                         update({ device: e.target.value, deviceLevel: '', deviceType: '' })
@@ -1147,7 +1364,6 @@ function EntryForm({ editId }: { editId?: string }) {
                           .join(' · ')
                       : ' '}
                   </span>
-                  <FieldError problems={shownProblems} field="deviceId" />
                 </div>
               ) : null}
               <div className="entry-field">
@@ -1178,7 +1394,6 @@ function EntryForm({ editId }: { editId?: string }) {
                     <label className="field">
                       Level
                       <select
-                        aria-describedby="deviceLevel-error"
                         className="input"
                         value={state.deviceLevel}
                         onChange={(e) =>
@@ -1193,7 +1408,6 @@ function EntryForm({ editId }: { editId?: string }) {
                         ))}
                       </select>
                     </label>
-                    <FieldError problems={shownProblems} field="deviceLevel" />
                   </div>
                   <label className="field">
                     Type it represents
@@ -1609,9 +1823,9 @@ function EntryForm({ editId }: { editId?: string }) {
               cannot be worked out. Reload the app while online.
             </p>
           ) : null}
-          {shownProblems.length > 0 ? (
+          {mistakes.length > 0 ? (
             <ul className="entry-problems" aria-label="Before saving">
-              {shownProblems.map((p, i) => (
+              {mistakes.map((p, i) => (
                 <li key={i}>{p.message}</li>
               ))}
             </ul>
@@ -1635,20 +1849,43 @@ function EntryForm({ editId }: { editId?: string }) {
               {n.message}
             </p>
           ))}
-          {!waitingForAirports && evaluation.findings.length > 0 ? (
-            <ul className="finding-list entry-findings" aria-label="Worth a look">
-              {bySeverity(evaluation.findings).map((f, i) => (
+          {topFinding ? (
+            <button
+              type="button"
+              className={`entry-look finding--${topFinding.severity}`}
+              aria-expanded={showFindings}
+              aria-controls="entry-findings"
+              onClick={() => setShowFindings((open) => !open)}
+            >
+              <span className="finding-sev">
+                <span aria-hidden="true" className="finding-symbol">
+                  {SEVERITY_SYMBOL[topFinding.severity]}
+                </span>
+                {showFindings
+                  ? plural(findings.length, 'thing worth a look', 'things worth a look')
+                  : SEVERITY_WORD[topFinding.severity]}
+              </span>{' '}
+              {showFindings ? null : <span className="entry-look-text">{topFinding.message}</span>}{' '}
+              <span className="entry-look-more">
+                {showFindings
+                  ? 'Hide'
+                  : findings.length > 1
+                    ? `+${findings.length - 1} more`
+                    : 'Show'}
+              </span>
+            </button>
+          ) : null}
+          {topFinding && showFindings ? (
+            <ul
+              id="entry-findings"
+              className="finding-list entry-findings"
+              aria-label="Worth a look"
+            >
+              {findings.map((f, i) => (
                 <li key={`${f.ruleId}:${i}`} className={`finding finding--${f.severity}`}>
-                  <p className="finding-head">
-                    <span className="finding-sev">
-                      <span aria-hidden="true" className="finding-symbol">
-                        {SEVERITY_SYMBOL[f.severity]}
-                      </span>
-                      {SEVERITY_WORD[f.severity]}
-                    </span>
-                    <span className="finding-title">{ruleTitle(f.ruleId)}</span>
+                  <p className="finding-message">
+                    <span className="finding-sev">{SEVERITY_WORD[f.severity]}</span> {f.message}
                   </p>
-                  <p className="finding-message">{f.message}</p>
                 </li>
               ))}
             </ul>
@@ -1676,7 +1913,7 @@ function EntryForm({ editId }: { editId?: string }) {
                 type="button"
                 className="btn"
                 onClick={() => {
-                  void store.setSetting(EDIT_DRAFT_SETTING, null).catch(() => undefined);
+                  void dropKeptEdit(editing.id).catch(() => undefined);
                   void navigate(`/entry/${encodeURIComponent(editing.id)}`);
                 }}
               >
@@ -1684,9 +1921,9 @@ function EntryForm({ editId }: { editId?: string }) {
               </button>
             ) : null}
             <span className="muted">
-              {shownProblems.length > 0
-                ? plural(shownProblems.length, 'thing', 'things') + ' to fix'
-                : preview
+              {needs.length > 0
+                ? `Still needed: ${needs.join(', ')}`
+                : preview && !timesWrong
                   ? isFlight
                     ? `${formatHM(preview.durations.total)} ${typesTotal ? 'total' : 'block'}`
                     : `${formatHM(preview.durations[lengthField])} session`

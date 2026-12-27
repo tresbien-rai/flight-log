@@ -34,6 +34,12 @@
   border-color: var(--ink);
 }
 
+.btn-primary:disabled {
+  background: transparent;
+  border-color: var(--rule-group);
+  color: var(--muted);
+}
+
 .btn-danger {
   border-color: var(--error);
   color: var(--error);

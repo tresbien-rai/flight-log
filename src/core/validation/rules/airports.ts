@@ -26,7 +26,7 @@ export const implausibleDuration: EntryRule = {
           'warning',
           [entry.id],
           fields,
-          `Total time of ${hours(total)} is longer than 16.0 hours for one flight.`,
+          `Total time of ${hours(total)} is longer than 16 hours for one flight.`,
         ),
       );
     } else if (total > 8 * 60 && ctx.typeOf(entry)?.engine === 'piston') {
@@ -36,7 +36,7 @@ export const implausibleDuration: EntryRule = {
           'warning',
           [entry.id],
           fields,
-          `Total time of ${hours(total)} is longer than 8.0 hours for a piston aircraft.`,
+          `Total time of ${hours(total)} is longer than 8 hours for a piston aircraft.`,
         ),
       );
     }

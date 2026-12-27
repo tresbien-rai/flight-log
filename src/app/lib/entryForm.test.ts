@@ -507,7 +507,11 @@ describe('simulator sessions', () => {
   it('adds a device the book does not know, once its level is chosen', () => {
     const unknown = evaluateForm(sim({ device: 'Redbird MX2' }), simCtx, ids);
     expect(unknown.problems).toEqual([
-      { field: 'deviceLevel', message: 'Redbird MX2 is new: choose its level.' },
+      {
+        field: 'deviceLevel',
+        message: 'Redbird MX2 is new: choose its level.',
+        needs: 'level of Redbird MX2',
+      },
     ]);
     const added = evaluateForm(
       sim({ device: 'Redbird MX2', deviceLevel: 'AATD', deviceType: 'C-172S' }),

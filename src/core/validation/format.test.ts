@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { clock, hours, instantMs, minutesBetween } from './format';
 
 describe('format', () => {
-  it('shows hours as one-place decimals', () => {
-    expect(hours(96)).toBe('1.6');
-    expect(hours(0)).toBe('0.0');
-    expect(hours(-90)).toBe('-1.5');
+  it('shows durations as hours and minutes', () => {
+    expect(hours(96)).toBe('1:36');
+    expect(hours(0)).toBe('0:00');
+    expect(hours(-90)).toBe('-1:30');
   });
   it('does not throw on odd input', () => {
     expect(hours(NaN)).toBe('NaN');
-    expect(hours(61.4)).toBe('1.0');
+    expect(hours(61.4)).toBe('1:01');
   });
   it('shows UTC clock times', () => {
     expect(clock('2025-06-22T17:31Z')).toBe('17:31Z');

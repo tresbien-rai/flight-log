@@ -3,7 +3,7 @@
 Where the project stands, how to pick it up, and what is known to be unfinished. Read this
 first, then `docs/DESIGN.md` for the reasoning behind each decision. Update both as work lands.
 
-Last updated: merging two devices done (DESIGN §3.3, "Merging with another device"). Next: milestone 10, export to the apps.
+Last updated: entry form review, first part: nothing typed is lost and wrong airline legs are not saved (DESIGN §5, "after milestone 9"). Next: a shorter airline form (below), then milestone 10, export to the apps.
 
 ## State
 
@@ -98,6 +98,11 @@ continuing. Things that needed correcting after delegation, as a guide to what t
 
 App:
 
+- The airline form is about three and a half landscape iPad screens long. Planned next, with the
+  pilot: about one screen, in the order ACARS gives things, worked-out times on one line that
+  opens, rarely used fields tucked away, and New entry offering to continue from the last leg.
+  Then the same for the other forms. Also open from the review: landing counts start at a real
+  0 (typing 3 gives 03), and Enter does nothing in the time fields.
 - Not yet tested on a real iPad, nor offline. The service worker precaches everything
   (about 3.4 MB), but nobody has run it with no network.
 - App icons are plain placeholder squares.
@@ -112,8 +117,6 @@ App:
 - Event marks are for finding entries only; nothing works out currency from them yet.
 - A new GA flight's landings start at zero: nothing works them out, as the PF tick does on the
   airline form.
-- The profile switch while editing starts the form again from the entry, so changes typed before
-  switching are lost.
 - No "Undo my corrections" for an imported entry: putting every field back by hand removes the
   correction, but nothing does it in one step.
 - Books imported before milestone 5 have no stored source file. The audit needs both files
@@ -260,7 +263,7 @@ the iPad home-screen app.
 | `sources`                                                    | the two export files as text (about 1.6 MB together)                                                                                                                                                  | yes                                                         |
 | `decisions`                                                  | every audit decision                                                                                                                                                                                  | yes                                                         |
 | `profile`                                                    | aircraft edits (`aircraftEdits`), entry corrections (`entryEdits`), and the documents `doc:reportLayouts`, `doc:pilot`, `doc:employment`, `doc:airlines`, `doc:profileSettings` (entry-form switches) | yes                                                         |
-| `settings`                                                   | display choices, selected book, working report layout, last-backup time, Drive sync state, the unsaved entry-form draft (`entry.draft`)                                                               | name order, flight-number style and partner-code style only |
+| `settings`                                                   | display choices, selected book, working report layout, last-backup time, Drive sync state, the unsaved new entry (`entry.draft`) and unsaved edits (`entry.editDraft`)                                | name order, flight-number style and partner-code style only |
 
 A new table or profile document must be added to the backup (`BackupContents`, `collectBackup`,
 `restoreBackup`, `replaceAll`) with a new version and migration, or it will not survive a restore.
